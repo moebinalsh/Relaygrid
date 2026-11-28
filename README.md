@@ -34,6 +34,8 @@ Open **RelayGrid** from your desktop launcher or run `~/.local/bin/relaygrid`. R
 
 ## Set up on macOS
 
+For an agent-assisted install, copy the [macOS setup prompt](docs/MAC_SETUP_PROMPT.md) into an agent running on the target Mac.
+
 The source port targets **macOS 14.4 or newer** on Apple Silicon or Intel. Build on the Mac you intend to use. The Linux test suite has been run, and the native build and desktop checks are pending. See [Qt’s macOS requirements](https://doc.qt.io/qt-6/macos.html) and [Homebrew’s installation requirements](https://docs.brew.sh/Installation). Prebuilt Homebrew packages may require a newer macOS version.
 
 ### 1. Install the build tools
