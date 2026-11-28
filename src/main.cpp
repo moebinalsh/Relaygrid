@@ -49,8 +49,10 @@ QVariantMap desktopPalette()
         "bright_magenta", "bright_cyan", "bright_foreground"
     };
     QVariantList terminalColors;
-    for (const auto &color : colors)
-        terminalColors << palette.value(color, palette.value(color.sliced(7)));
+    for (const auto &color : colors) {
+        const auto fallback = color.startsWith("bright_") ? palette.value(color.sliced(7)) : QVariant();
+        terminalColors << palette.value(color, fallback);
+    }
     palette.insert("terminalColors", terminalColors);
     return palette;
 }
