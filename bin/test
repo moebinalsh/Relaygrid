@@ -1,8 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-mkdir -p build/tests
-cd build/tests
-qmake6 ../../tests/backend.pro
-make -j"$(nproc)"
-python3 ../../tests/run-fixture.py ./relaygrid-tests
+cd -- "$(dirname "${BASH_SOURCE[0]}")/.."
+case $(uname -s) in
+    Darwin)
+        if [[ -z ${QMAKE:-} ]]; then
+            QMAKE="$(brew --prefix qtbase)/bin/qmake"
+        fi
+        mkdir -p build/macos/tests
+        cd build/macos/tests
+        "$QMAKE" ../../../tests/backend.pro
+        make -j"$(sysctl -n hw.logicalcpu)"
+        python3 ../../../tests/run-fixture.py ./relaygrid-tests "$@"
+        ;;
+    Linux)
+        mkdir -p build/tests
+        cd build/tests
+        "${QMAKE:-qmake6}" ../../tests/backend.pro
+        make -j"$(nproc)"
+        python3 ../../tests/run-fixture.py ./relaygrid-tests "$@"
+        ;;
+    *)
+        printf 'Unsupported operating system.\n' >&2
+        exit 1
+        ;;
+esac

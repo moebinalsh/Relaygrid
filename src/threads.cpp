@@ -1,4 +1,5 @@
 #include "threads.h"
+#include "process-info.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -177,13 +178,13 @@ bool hasFreshTurn(const CachedThread &thread, qint64 now, qint64 startedAt = 0)
 
 QString codexThreadForProcess(int pid, const QList<int> &related)
 {
-    const auto root = QDir::cleanPath(sessionsDirectory()) + '/';
+    const auto directory = sessionsDirectory();
+    const auto canonical = QFileInfo(directory).canonicalFilePath();
+    const auto root = (canonical.isEmpty() ? QDir::cleanPath(directory) : canonical) + '/';
     QSet<QString> roots;
     QSet<QString> parents;
     auto inspect = [&](int owner) {
-        const QDir descriptors(QString("/proc/%1/fd").arg(owner));
-        for (const auto &entry : descriptors.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System)) {
-            const auto path = entry.symLinkTarget();
+        for (const auto &path : processOpenFiles(owner)) {
             if (!path.startsWith(root) || !path.endsWith(".jsonl"))
                 continue;
             const QFileInfo info(path);
@@ -210,15 +211,12 @@ QString codexThreadForProcess(int pid, const QList<int> &related)
     if (roots.isEmpty() && parents.size() == 1)
         return *parents.cbegin();
 
-    QFile args(QString("/proc/%1/cmdline").arg(pid));
-    if (args.open(QIODevice::ReadOnly)) {
-        const auto words = args.read(65536).split('\0');
-        const auto resume = words.indexOf("resume");
-        if (resume > 0 && resume + 1 < words.size()) {
-            const auto id = QString::fromLatin1(words[resume + 1]);
-            if (uuid.match(id).hasMatch())
-                return id;
-        }
+    const auto words = processArguments(pid).words;
+    const auto resume = words.indexOf("resume");
+    if (resume > 0 && resume + 1 < words.size()) {
+        const auto id = QString::fromLatin1(words[resume + 1]);
+        if (uuid.match(id).hasMatch())
+            return id;
     }
     return {};
 }
@@ -282,6 +280,9 @@ void includeCodexThreads(QVariantList &agents, QVariantList &usage,
                          {"rootThread", meta.value("session_id").toString()}};
         if (worker && workerOrder.size() < 36) {
             const auto cached = cachedThread(file, true);
+            const auto created = QDateTime::fromString(meta.value("timestamp").toString(), Qt::ISODateWithMs);
+            if (created.isValid() && created.toSecsSinceEpoch() > 0)
+                node.insert("createdAt", created.toSecsSinceEpoch());
             const auto event = cached.event.type;
             node.insert("workerState", event == "task_complete" ? "done" : event == "turn_aborted"
                         ? "stopped" : hasFreshTurn(cached, now) ? "working" : "unknown");

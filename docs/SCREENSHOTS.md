@@ -1,6 +1,6 @@
 # RelayGrid screenshot tour
 
-These screenshots use demo sessions and sample data. They were captured from the `main` branch on Linux.
+These screenshots use demo sessions and sample data. They were captured from the local development build on Linux.
 
 [Back to the README](../README.md)
 
@@ -13,6 +13,18 @@ These screenshots use demo sessions and sample data. They were captured from the
 ### Terminal wall
 
 ![Terminal wall](images/terminal-preview.png)
+
+### Session filters
+
+![Session filters](images/filters.png)
+
+### Terminal tile sizes
+
+![Terminal tile sizes](images/terminal-layout.png)
+
+### Provider usage
+
+![Provider usage](images/usage-popup.png)
 
 ### Terminal history
 
@@ -36,11 +48,31 @@ These screenshots use demo sessions and sample data. They were captured from the
 
 ![Find sessions and commands](images/command-palette.png)
 
+### Bulk Action
+
+![Bulk Action](images/bulk-actions.png)
+
+### Pending approvals
+
+![Pending approvals](images/approval-queue.png)
+
+### Review an approval
+
+![Review an approval](images/approval-review.png)
+
 ## Appearance and Help
 
 ### Theme picker
 
 ![Theme picker](images/theme.png)
+
+### Layout options
+
+![Layout options](images/layout.png)
+
+### Appearance profiles
+
+![Appearance profiles](images/profiles.png)
 
 ### Keyboard controls
 

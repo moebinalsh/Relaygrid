@@ -39,6 +39,8 @@ public:
     Q_INVOKABLE void arrange(bool byProvider = false, const QString &layout = {});
     Q_INVOKABLE void undoArrange();
     Q_INVOKABLE void resetArrange();
+    Q_INVOKABLE QVariantMap graphLayoutSnapshot() const;
+    Q_INVOKABLE void restoreGraphLayout(const QVariantMap &snapshot);
     Q_INVOKABLE void runDemoWorker();
     Q_INVOKABLE void renameAgent(const QString &id, const QString &title);
     Q_INVOKABLE void setNewestLayout(bool enabled);
@@ -62,6 +64,7 @@ public:
     Q_INVOKABLE void pasteContext(const QString &source, const QString &target, const QString &text);
     Q_INVOKABLE void resolveApproval(const QString &id, const QString &fingerprint, bool approve);
     Q_INVOKABLE QVariantMap terminalTarget(const QString &id) const;
+    Q_INVOKABLE void requestWindowPreviewPermission();
     Q_INVOKABLE void focusTerminal(const QString &id, const QString &address);
     Q_INVOKABLE void openPane(const QString &id);
     Q_INVOKABLE void launchPrivate(const QString &directory, const QString &title);

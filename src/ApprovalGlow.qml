@@ -16,7 +16,7 @@ Loader {
 
         Rectangle {
             anchors.fill: parent
-            radius: glow.shell.radius
+            radius: glow.shell.cardRadius
             color: "transparent"
             border.width: 3
             border.color: Qt.alpha(edge.ink, edge.strength)
@@ -24,7 +24,7 @@ Loader {
         Rectangle {
             anchors.fill: parent
             anchors.margins: -2
-            radius: glow.shell.radius + 2
+            radius: glow.shell.cardRadius + 2
             color: "transparent"
             border.width: 2
             border.color: Qt.alpha(edge.ink, 0.44 * edge.strength)
@@ -32,7 +32,7 @@ Loader {
         Rectangle {
             anchors.fill: parent
             anchors.margins: -4
-            radius: glow.shell.radius + 4
+            radius: glow.shell.cardRadius + 4
             color: "transparent"
             border.width: 2
             border.color: Qt.alpha(edge.ink, 0.18 * edge.strength)

@@ -14,6 +14,9 @@ Button {
     text: queue ? qsTr("%1").arg(count) : ""
     Accessible.name: queue ? qsTr("Pending approvals (%1)").arg(count) : qsTr("Review pending approval")
     flat: true
+    focusPolicy: Qt.StrongFocus
+    Keys.onReturnPressed: clicked()
+    Keys.onEnterPressed: clicked()
     hoverEnabled: true
     implicitHeight: queue ? 32 : 22
     implicitWidth: queue ? 39 + 7 * String(count).length : 28

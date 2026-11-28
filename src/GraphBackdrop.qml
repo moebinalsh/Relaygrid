@@ -59,6 +59,29 @@ Item {
                 return
             }
 
+            if (theme.effect === "arcade") {
+                const step = small ? 8 : 32
+                for (let y = 4; y < height; y += step) {
+                    for (let x = 4; x < width; x += step) {
+                        ctx.fillStyle = Qt.alpha(theme.accent, 0.18)
+                        ctx.fillRect(x - 2, y, 5, 1)
+                        ctx.fillRect(x, y - 2, 1, 5)
+                        ctx.fillStyle = Qt.alpha(theme.cyan, 0.16)
+                        ctx.fillRect(x + step / 2, y + step / 2, 2, 2)
+                    }
+                }
+                return
+            }
+            if (theme.effect === "field-notes") {
+                const step = small ? 6 : 22
+                ctx.fillStyle = Qt.alpha(theme.line, 0.55)
+                for (let y = step; y < height; y += step)
+                    ctx.fillRect(0, y, width, 1)
+                ctx.fillStyle = Qt.alpha(theme.accent, 0.18)
+                ctx.fillRect(small ? 9 : 32, 0, 1, height)
+                return
+            }
+
             if (backdrop.particles) {
                 const cool = backdrop.aurora
                 const relay = backdrop.relayParticles
