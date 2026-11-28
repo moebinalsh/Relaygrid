@@ -2,7 +2,9 @@
 
 Created by **Moe Bin**.
 
-![RelayGrid showing an active demo worker and its parent branch](docs/images/preview.png)
+![RelayGrid Graph showing demo sessions and an active worker](docs/images/preview.png)
+
+[See the full screenshot tour](docs/SCREENSHOTS.md)
 
 RelayGrid is a native Qt Quick desktop tool for seeing local coding agents and handing context from one session to another. It scans your Linux processes for known agent CLIs, including Codex, Claude Code, OpenCode, Gemini CLI, Copilot CLI, Pi, Cursor Agent, Aider, Amp, Goose, Qwen Code, and Kiro CLI. The live indicator means the process exists.
 
@@ -20,7 +22,7 @@ The installer uses the active Omarchy accent when available, detects your packag
 | --- | --- |
 | Omarchy and Arch-family systems | Pacman |
 | Debian 13 and Ubuntu 24.04 LTS | APT. Ubuntu needs the Universe repository enabled. |
-| macOS | Pending |
+| macOS | Source port, native verification pending |
 
 You can also pass the choices on the command line. Each `--agent` option is independent.
 
@@ -29,6 +31,86 @@ bin/setup --yes --agent codex --agent claude --tmux
 ```
 
 Open **RelayGrid** from your desktop launcher or run `~/.local/bin/relaygrid`. Run `bin/setup` again after updating the checkout to rebuild and reinstall.
+
+## Set up on macOS
+
+The source port targets **macOS 14.4 or newer** on Apple Silicon or Intel. Build on the Mac you intend to use. The Linux test suite has been run, and the native build and desktop checks are pending. See [Qt’s macOS requirements](https://doc.qt.io/qt-6/macos.html) and [Homebrew’s installation requirements](https://docs.brew.sh/Installation). Prebuilt Homebrew packages may require a newer macOS version.
+
+### 1. Install the build tools
+
+Install the Xcode Command Line Tools from Terminal. Wait for the installer to finish before continuing.
+
+```bash
+xcode-select --install
+```
+
+Use Xcode 16 or newer, or Command Line Tools with a macOS 15 SDK or newer, for the current Qt 6 kit. Check the active SDK and confirm Git is available.
+
+```bash
+xcrun --sdk macosx --show-sdk-version
+git --version
+```
+
+Install [Homebrew](https://brew.sh/) if needed and follow its instructions to add it to your shell’s PATH. Then install Qt 6, the build dependencies, and tmux.
+
+```bash
+brew install qtbase qtdeclarative qtsvg pkgconf libvterm tmux
+"$(brew --prefix qtbase)/bin/qmake" -v
+pkg-config --modversion vterm
+tmux -V
+```
+
+Python 3 is required for `bin/test`. Install it with `brew install python` if `python3 --version` fails.
+
+### 2. Check out the Mac branch
+
+Copy the private repository’s clone URL from GitHub. Replace `YOUR_PRIVATE_REPOSITORY_URL` in the next command and authenticate with an account that has access.
+
+```bash
+git clone --branch macos-port "YOUR_PRIVATE_REPOSITORY_URL" RelayGrid
+cd RelayGrid
+```
+
+If you already have a checkout, use `git fetch origin` and `git switch macos-port`. If the branch only exists on the remote, use `git switch --track origin/macos-port` the first time.
+
+### 3. Build and open RelayGrid
+
+Check that this checkout includes the macOS target and Darwin build path before continuing.
+
+```bash
+git grep -n -F 'macx {' -- relaygrid.pro
+git grep -n -F 'Darwin)' -- bin/build
+```
+
+Both commands should show a match. If either command prints nothing, update to a revision that includes the macOS build integration.
+
+```bash
+bin/build
+open build/macos/RelayGrid.app
+```
+
+To install it in Finder’s user Applications folder, run `bin/install` and open `~/Applications/RelayGrid.app`. To create a ZIP for another Mac of the same architecture, run `bin/package-mac`. The ZIP contains the app and its Qt dependencies and uses ad hoc signing. It is intended for local testing before notarization.
+
+### 4. Connect a coding agent
+
+Install and sign in to the provider CLI you want to use, such as Codex or Claude Code. RelayGrid does not provide provider credentials. In RelayGrid, choose **New Agent**, or start a CLI yourself in a tmux pane for interactive input and approval prompts.
+
+```bash
+tmux new-session -s relaygrid-test
+codex
+```
+
+Switch to **Terminals** in RelayGrid and select the pane to type. If your CLI is installed in a custom shell path, launch `build/macos/RelayGrid.app/Contents/MacOS/RelayGrid` from that shell. Finder launches use standard Homebrew and user tool directories.
+
+### 5. Enable optional window previews
+
+For standalone terminals, open **Find → Enable window previews** and allow RelayGrid under **System Settings → Privacy & Security → Screen Recording**. Reopen the app if macOS asks. RelayGrid needs a unique matching window for a standalone preview. With multiple windows in the same terminal app, use tmux for exact pane selection.
+
+Use **Option** for shortcuts shown with Alt and **Command** for shortcuts shown with Ctrl. Use **Control+Tab** or **Control+Shift+Tab** to cycle sessions. In a terminal pane, **Command+C/V** handles the clipboard and physical **Control** sends terminal control characters.
+
+### 6. Verify the build
+
+Run `bin/test` and try the [macOS desktop verification steps](docs/CONTRIBUTING.md#verify-a-macos-build). For a demo without a provider login, run `build/macos/RelayGrid.app/Contents/MacOS/RelayGrid --demo`.
 
 ## Use your existing agents
 
