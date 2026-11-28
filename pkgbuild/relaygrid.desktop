@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=RelayGrid
+Comment=View and connect local coding agents
+Exec=relaygrid
+Icon=relaygrid
+Terminal=false
+Categories=Development;
+StartupWMClass=relaygrid

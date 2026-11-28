@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+
+usage() {
+    cat <<'HELP'
+Usage: bin/setup [--yes] [--agent codex] [--agent claude] [--tmux]
+Install RelayGrid for the current user. Repeat --agent to select both.
+Without options, a terminal prompts for agents and optional tmux.
+--yes accepts the displayed plan and skips interactive questions.
+HELP
+}
+
+fail() { printf 'RelayGrid: %s\n' "$*" >&2; exit 1; }
+declare -A selected=()
+declare -A names=([codex]=Codex [claude]='Claude Code')
+declare -A npm_packages=([codex]=@openai/codex [claude]=@anthropic-ai/claude-code)
+yes=false
+tmux=false
+explicit=false
+while (($#)); do
+    case $1 in
+        --help|-h) usage; exit 0 ;;
+        --yes) yes=true ;;
+        --tmux) tmux=true; explicit=true ;;
+        --agent)
+            case ${2:-} in
+                codex|claude) selected[$2]=1; explicit=true; shift ;;
+                *) fail 'Choose codex or claude after --agent.' ;;
+            esac ;;
+        *) fail "Unknown option: $1" ;;
+    esac
+    shift
+done
+
+[[ $(uname -s) == Linux ]] || fail 'This installer requires Linux. macOS support is pending.'
+(( EUID != 0 )) || fail 'Run setup as your desktop user. It will request sudo for system packages.'
+# shellcheck disable=SC1091
+source /etc/os-release
+
+case " ${ID:-} ${ID_LIKE:-} " in
+    *' arch '*|*' archarm '*)
+        manager=arch
+        packages=(gcc make pkgconf qt6-base qt6-declarative qt6-svg qt6-wayland libvterm wayland wayland-protocols)
+        ;;
+    *' debian '*|*' ubuntu '*)
+        manager=apt
+        packages=(build-essential pkg-config qmake6 qt6-base-dev qt6-declarative-dev qt6-wayland
+                  libqt6svg6 qml6-module-qtcore qml6-module-qtqml-workerscript
+                  qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-controls
+                  qml6-module-qtquick-templates qml6-module-qtquick-layouts
+                  libvterm-dev libwayland-dev libwayland-bin wayland-protocols)
+        if [[ ${ID:-} == debian && ${VERSION_ID:-} =~ ^[0-9]+$ ]] && (( VERSION_ID < 13 )); then
+            fail 'Debian 13 or newer is required for the libvterm APIs used by RelayGrid.'
+        fi
+        ;;
+    *) fail "Unsupported distribution: ${PRETTY_NAME:-unknown}." ;;
+esac
+
+export PATH="$HOME/.local/bin:$PATH"
+accent='' reset=''
+if [[ -t 1 && ${TERM:-dumb} != dumb && ! -v NO_COLOR ]]; then
+    color=7aa2f7
+    theme="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/current/theme/colors.toml"
+    if [[ -r $theme ]]; then
+        themed_color=$(sed -nE "s/^[[:space:]]*accent[[:space:]]*=[[:space:]]*[\"']#([[:xdigit:]]{6})[\"'].*/\1/p" "$theme")
+        [[ $themed_color =~ ^[[:xdigit:]]{6}$ ]] && color=$themed_color
+    fi
+    printf -v accent '\e[38;2;%d;%d;%dm' "0x${color:0:2}" "0x${color:2:2}" "0x${color:4:2}"
+    reset=$'\e[0m'
+fi
+printf '%s' "$accent"
+cat <<'LOGO'
+  ■──■
+  │ ╱    RELAYGRID
+  ■      Linux setup · Created by Moe Bin
+LOGO
+printf '%s\n' "$reset"
+
+if ! $yes && ! $explicit && [[ -t 0 ]]; then
+    for agent in codex claude; do
+        if command -v "$agent" >/dev/null; then
+            printf '%s is already available.\n' "${names[$agent]}"
+        else
+            read -r -p "Install ${names[$agent]}? [y/N] " answer
+            if [[ $answer == [yY] || $answer == [yY][eE][sS] ]]; then selected[$agent]=1; fi
+        fi
+    done
+    if ! command -v tmux >/dev/null; then
+        read -r -p 'Install tmux for live terminal viewing and input? [y/N] ' answer
+        if [[ $answer == [yY] || $answer == [yY][eE][sS] ]]; then tmux=true; fi
+    fi
+fi
+
+if $tmux; then packages+=(tmux); fi
+missing_agents=()
+for agent in codex claude; do
+    if [[ -v selected[$agent] ]] && ! command -v "$agent" >/dev/null; then
+        missing_agents+=("$agent")
+    fi
+done
+if (("${#missing_agents[@]}")); then
+    if ! command -v node >/dev/null || ! command -v npm >/dev/null; then
+        packages+=(nodejs npm)
+    fi
+fi
+
+missing_packages=()
+for package in "${packages[@]}"; do
+    if [[ $manager == arch ]]; then
+        pacman -Qq "$package" >/dev/null 2>&1 && continue
+    else
+        status=$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null || true)
+        [[ $status == 'install ok installed' ]] && continue
+    fi
+    missing_packages+=("$package")
+done
+
+printf 'App: %s\n' "$HOME/.local/bin/relaygrid"
+printf 'System packages to install: %s\n' "${missing_packages[*]:-none}"
+printf 'Agent commands to install: %s\n' "${missing_agents[*]:-none}"
+if ! $yes; then
+    [[ -t 0 ]] || fail 'Pass --yes for a noninteractive install.'
+    read -r -p 'Continue? [y/N] ' answer
+    if [[ $answer != [yY] && $answer != [yY][eE][sS] ]]; then exit 0; fi
+fi
+
+if (("${#missing_packages[@]}")); then
+    if [[ $manager == arch ]]; then
+        sudo pacman -S --needed --noconfirm "${missing_packages[@]}"
+    else
+        sudo apt-get update
+        sudo apt-get install -y "${missing_packages[@]}"
+    fi
+fi
+
+bin/install
+printf '\nChecking the installed app…\n'
+env -u QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$HOME/.local/bin/relaygrid" --check
+
+agent_failure=false
+for agent in "${missing_agents[@]}"; do
+    printf '\nInstalling %s…\n' "${names[$agent]}"
+    if npm install --global --prefix "$HOME/.local" "${npm_packages[$agent]}" &&
+        "$HOME/.local/bin/$agent" --version; then
+        printf 'Run %s to finish provider sign-in.\n' "$agent"
+    else
+        printf '%s setup failed. Check the npm output above and rerun setup.\n' "${names[$agent]}" >&2
+        agent_failure=true
+    fi
+done
+
+printf '\nOpen RelayGrid from your app launcher or run %s\n' "$HOME/.local/bin/relaygrid"
+if ! $agent_failure; then printf 'Setup complete.\n'; else exit 1; fi

@@ -1,0 +1,9 @@
+QT += gui quick quickcontrols2 testlib concurrent
+LIBS += -lutil
+CONFIG += c++17 testcase link_pkgconfig
+PKGCONFIG += vterm
+TARGET = relaygrid-tests
+SOURCES += backend_test.cpp ../src/backend.cpp ../src/terminal.cpp ../src/threads.cpp ../src/windowmatch.cpp ../src/private-session.cpp
+HEADERS += ../src/backend.h ../src/terminal.h ../src/threads.h ../src/windowmatch.h ../src/private-session.h
+INCLUDEPATH += ../src
+RESOURCES += ../src/resources.qrc

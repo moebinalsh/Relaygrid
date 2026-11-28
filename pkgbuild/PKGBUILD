@@ -1,0 +1,22 @@
+pkgname=relaygrid
+pkgver=0.8.0
+pkgrel=1
+pkgdesc='Graph for local coding agents and context handoffs'
+arch=('x86_64' 'aarch64')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'qt6-svg' 'libvterm' 'wayland' 'xdg-terminal-exec')
+makedepends=('gcc' 'make' 'wayland-protocols' 'pkgconf')
+optdepends=('tmux: launch, attach to, and hand off between tmux sessions'
+            'herdr: context capture and handoff for Herdr agent panes'
+            'grim: read-only previews of standalone Wayland terminal windows')
+
+build() {
+  cd "$startdir/.."
+  ./bin/build
+}
+
+package() {
+  cd "$startdir/.."
+  install -Dm755 build/relaygrid "$pkgdir/usr/bin/relaygrid"
+  install -Dm644 pkgbuild/relaygrid.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/relaygrid.svg"
+  install -Dm644 pkgbuild/relaygrid.desktop "$pkgdir/usr/share/applications/relaygrid.desktop"
+}

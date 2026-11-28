@@ -1,0 +1,24 @@
+<RCC>
+    <qresource prefix="/">
+        <file>Main.qml</file>
+        <file>TerminalWall.qml</file>
+        <file>WheelMomentum.qml</file>
+        <file>PixelBadge.qml</file>
+        <file>ActivityBadge.qml</file>
+        <file>ApprovalButton.qml</file>
+        <file>ApprovalGlow.qml</file>
+        <file>SessionFilters.qml</file>
+        <file>GraphBackdrop.qml</file>
+        <file>HelpContent.qml</file>
+        <file>provider-icons/claude.png</file>
+        <file>provider-icons/codex.png</file>
+        <file>provider-icons/copilot.png</file>
+        <file>provider-icons/cursor.png</file>
+        <file>provider-icons/grok.png</file>
+        <file>provider-icons/hermes.png</file>
+        <file>provider-icons/opencode.png</file>
+        <file>provider-icons/qwen.png</file>
+        <file>wordmark.svg</file>
+        <file alias="relaygrid.svg">../pkgbuild/relaygrid.svg</file>
+    </qresource>
+</RCC>

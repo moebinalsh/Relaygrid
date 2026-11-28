@@ -1,0 +1,129 @@
+# RelayGrid
+
+Created by **Moe Bin**.
+
+![RelayGrid showing an active demo worker and its parent branch](docs/images/preview.png)
+
+RelayGrid is a native Qt Quick desktop tool for seeing local coding agents and handing context from one session to another. It scans your Linux processes for known agent CLIs, including Codex, Claude Code, OpenCode, Gemini CLI, Copilot CLI, Pi, Cursor Agent, Aider, Amp, Goose, Qwen Code, and Kiro CLI. The live indicator means the process exists.
+
+## Install on Linux
+
+From an authorized checkout of the repository, open a regular terminal in the RelayGrid directory and run:
+
+```bash
+bin/setup
+```
+
+The installer uses the active Omarchy accent when available, detects your package manager, and asks which optional tools to install. You can select both Codex and Claude Code, reuse your existing agents, or skip agent installation. Setup shows the package plan before requesting sudo and installs RelayGrid in `~/.local/bin` with a desktop launcher. Freshly installed agents need their own provider sign-in.
+
+| Target | Setup path |
+| --- | --- |
+| Omarchy and Arch-family systems | Pacman |
+| Debian 13 and Ubuntu 24.04 LTS | APT. Ubuntu needs the Universe repository enabled. |
+| macOS | Pending |
+
+You can also pass the choices on the command line. Each `--agent` option is independent.
+
+```bash
+bin/setup --yes --agent codex --agent claude --tmux
+```
+
+Open **RelayGrid** from your desktop launcher or run `~/.local/bin/relaygrid`. Run `bin/setup` again after updating the checkout to rebuild and reinstall.
+
+## Use your existing agents
+
+1. Start Codex, Claude Code, or another supported agent in your usual terminal.
+2. Open RelayGrid and link two agent cards.
+3. Add or paste context into the draft, then use **Copy context** to bring it into the destination terminal.
+
+Install tmux if you want RelayGrid to launch agents or interact with their live tmux panes. Starting a session in tmux or Herdr also lets RelayGrid capture recent output and place a draft into the destination terminal for review.
+
+Use `relaygrid --demo` to explore with sample sessions. Click **Run demo worker** to see it appear on the graph, send a pulse along its parent link, and fill the Activity panel as it finishes. Demo mode keeps its graph separate and leaves agent terminals alone.
+
+## Switch without the mouse
+
+Press **F6** or **Alt+M** to open Find and search sessions by title, provider, or project. Find also lists app actions. Use the arrow keys and Enter to open the result. **Alt+Left/Up** and **Alt+Right/Down** move to the previous or next live agent. **Ctrl+Tab** and **Ctrl+Shift+Tab** also work. **Ctrl+1–9** opens the corresponding slot in the top strip. **Ctrl+backtick** toggles back to the previously selected live agent. Use **Alt+W** to inspect workers separately.
+
+The interface uses a graphite palette with amber focus accents and pixel-art branding. The embedded terminal keeps the Omarchy ANSI palette, and graph motion follows Hyprland’s animation setting.
+
+## Terminal wall
+
+Use **Terminals** or **Alt+T** to switch between the graph and the terminal wall. It shows independently refreshed tmux and Herdr output in separate tiles. Click a tile to attach input, or use the normal session shortcuts and **Ctrl+Shift+T**. Only the selected tile attaches an interactive client. The others keep updating from pane snapshots. Use the arrow in a tile header to jump back to its node on the graph, and choose **Compact** to fit more terminals on screen.
+
+For a regular Wayland terminal, RelayGrid can display a read-only window preview when it can uniquely match the agent to a terminal on Hyprland and capture that window with `grim`. Click the preview or choose **Open ↗** to focus the original window and type there. **Ctrl+Shift+T** also opens the selected terminal. Interactive input inside RelayGrid is available for tmux and Herdr panes because their hosts provide attachable terminal sessions. If the visible pane is blank, the wall tries recent terminal history. In demo mode, the wall displays sample panes.
+
+## Manage a session
+
+Use **Alt+I** or **Track running process** in the command palette to add an unrecognized agent by PID. It must be owned by your account. **Untrack process** in the card menu removes the manual registration without stopping the process. The Linux process start time prevents a recycled PID from taking over the card.
+
+Use **Title**, **Alt+E**, or the card’s right-click menu to give a session a display title. New sessions can also receive a title when you start them. Titles are saved with the session in RelayGrid. Clear the title to restore the provider name.
+
+Use **Close**, **Ctrl+Shift+W**, or the card’s right-click menu to stop the selected agent after confirmation. This sends a graceful termination request to the exact running agent process. Codex workers that run inside a parent process can be inspected from RelayGrid and managed through Codex.
+
+## Private Codex
+
+Use **◈ Private** or **Alt+P**. RelayGrid starts a Codex prompt loop in an isolated tmux server with zero scrollback. Each turn runs with `codex exec --ephemeral`, local history and memory disabled, and log and SQLite paths under the user runtime directory. Recent conversation stays in RAM while the session runs. Type `/exit` to end it.
+
+Teal **PRIVATE** labels distinguish these sessions. RelayGrid skips their preview capture, context links, and saved graph metadata. Prompts still go to the model, and deliberate edits to workspace files stay on disk. Private mode currently supports Codex.
+
+## Use an agent terminal
+
+Click a tmux or Herdr agent card to attach its terminal in the right pane. Click inside to type, or press Ctrl+Shift+T to focus it. Drag the divider to resize the pane. Shift-drag selects terminal text, Ctrl+Shift+C copies it, and Ctrl+Shift+V pastes it. Scroll with the wheel or Shift+Page Up/Down. In tmux, scrolling back to the bottom returns to live input. Use the **History** tab for a scrollable snapshot of a tmux or Herdr pane.
+
+Use **Pop out** to open a multiplexer session in your system terminal, or **Focus terminal** to go to a standalone window. Closing RelayGrid or selecting another card detaches the embedded client and leaves the agent running. Standalone terminals still appear on the graph with clipboard handoffs. To attach interactively, start the agent in RelayGrid, tmux, or Herdr.
+
+## Connect and share context
+
+1. Drag agent cards to move them or drag the grid to pan. Use the **− / +** buttons, wheel, or trackpad pinch to zoom. Click the percentage to fit the graph. **Arrange** groups agents by project. **By AI** groups by provider, including Codex, Claude Code, and OpenCode. Both keep workers next to their parents. The graph fits the saved arrangement after the startup viewport has been sized. **Undo** restores the last layout.
+2. Click the source card’s right-hand port and then click the destination card. The **Context** tab opens with the new link under **Incoming links**.
+3. Select a link to pull recent terminal output from a tmux or Herdr source. For other terminals, paste the excerpt you want to share into the editor.
+4. Review the draft. **Paste into agent** puts it into the linked destination’s tmux or Herdr input as one line. Open that terminal and press Enter when ready. **Copy context** works with any destination.
+
+RelayGrid saves titles, card positions, links, and context drafts locally. They survive closing and reopening RelayGrid while the linked sessions are still running. RelayGrid also restores them when it identifies a resumed Codex thread. Removing a link removes its saved draft. Private sessions are excluded from saved graph data. **New agent** launches the selected CLI in a tmux session and selects it in the embedded terminal. Agent sessions started this way continue when RelayGrid closes.
+
+## Monitor and delegate
+
+**Alt+M** opens a searchable list of sessions and commands. Use arrows and Enter to jump to an agent. In the graph, green status marks are live processes, solid links carry context, and dashed purple links show Codex parent–worker relationships. Select a parent and open **Workers**, press **Alt+W**, or click the **↳** count on its card. Select a worker to read recent assistant output, inspect its own workers, jump to **Parent**, or open the native **Codex Agents** view.
+
+Select a Codex session and press **Alt+D** to draft a request for a worker. Click **Use worker test task** for a read-only project check, then confirm and press Enter in the agent's terminal to submit. Workers appear when Codex records a local thread-spawn rollout. RelayGrid reads recent rollouts and does not assign a separate PTY to in-process workers.
+
+| Shortcut | Action |
+| --- | --- |
+| Alt+M or Ctrl+Shift+P | Search sessions and commands |
+| Alt+T | Toggle the terminal wall and graph |
+| Alt+I | Track a running process by PID |
+| F6 / Alt+M | Find sessions and actions |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous agent |
+| Ctrl+1–9 | Open a numbered agent slot |
+| Ctrl+backtick | Return to the previous agent |
+| Alt+J / Alt+K | Alternate next / previous controls |
+| Alt+L | Arm a link, then select its destination |
+| Alt+N | Start an agent |
+| Alt+P | Start Private Codex |
+| Alt+E | Edit the selected agent’s title |
+| Ctrl+Shift+W | Close the selected agent |
+| Alt+W | View the selected agent’s workers |
+| Alt+D | Draft a Codex delegation |
+| Ctrl++ / Ctrl+− | Zoom in / out |
+| Ctrl+0 or Alt+F | Fit the graph |
+| Alt+R | Arrange by project |
+| Alt+G | Arrange by AI type |
+| Alt+Shift+R | Undo arrangement |
+| Esc | Cancel a pending link |
+| Ctrl+Shift+T | Focus the terminal |
+
+## Develop
+
+```bash
+bin/build
+bin/test
+env -u QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software build/relaygrid --check
+```
+
+`bin/install` builds and installs for the current user when the dependencies are already installed. `bin/install --package` builds the Arch package. See [contributor setup and two-machine acceptance checks](docs/CONTRIBUTING.md) and [repository instructions for coding agents](AGENTS.md).
+
+## Credits
+
+RelayGrid was created by Moe Bin. The graph is inspired by [NodeTerm](https://github.com/eneskirca/nodeterm).
+
+The repository is in private development. The public release license is pending.

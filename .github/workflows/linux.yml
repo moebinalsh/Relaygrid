@@ -1,0 +1,35 @@
+name: Linux checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [archlinux:latest, debian:13, ubuntu:24.04]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, build, and test
+        run: |
+          docker run --rm -v "$PWD:/source:ro" "${{ matrix.image }}" bash -euxc '
+            if command -v pacman >/dev/null; then
+              pacman -Syu --noconfirm sudo python
+            else
+              apt-get update
+              apt-get install -y sudo python3
+            fi
+            useradd --create-home tester
+            echo "tester ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/relaygrid-ci
+            cp -r /source /home/tester/relaygrid
+            chown -R tester:tester /home/tester/relaygrid
+            sudo -Hu tester bash -c "
+              cd ~/relaygrid &&
+              bin/setup --yes --tmux &&
+              bin/test
+            "
+          '

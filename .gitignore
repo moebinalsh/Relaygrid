@@ -1,0 +1,7 @@
+/build/
+/pkgbuild/src/
+/pkgbuild/pkg/
+/pkgbuild/*.pkg.tar.*
+/.qmake.stash
+/.qmake.cache
+**/__pycache__/

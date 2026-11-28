@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+mkdir -p build/tests
+cd build/tests
+qmake6 ../../tests/backend.pro
+make -j"$(nproc)"
+python3 ../../tests/run-fixture.py ./relaygrid-tests

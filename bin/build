@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+mkdir -p build
+cd build
+protocol="$(pkg-config --variable=pkgdatadir wayland-protocols)/staging/ext-foreign-toplevel-list/ext-foreign-toplevel-list-v1.xml"
+for mode in client-header private-code; do
+    if [[ $mode == client-header ]]; then
+        output=ext-foreign-toplevel-list-v1-client.h
+    else
+        output=ext-foreign-toplevel-list-v1-protocol.c
+    fi
+    [[ -f $output && $output -nt $protocol ]] || wayland-scanner "$mode" "$protocol" "$output"
+done
+qmake6 ../relaygrid.pro
+make -j"$(nproc)"

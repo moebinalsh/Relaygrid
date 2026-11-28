@@ -1,0 +1,10 @@
+QT += quick quickcontrols2 concurrent
+LIBS += -lutil
+CONFIG += c++17 link_pkgconfig
+PKGCONFIG += vterm wayland-client
+INCLUDEPATH += $$OUT_PWD
+TARGET = relaygrid
+SOURCES += src/main.cpp src/backend.cpp src/terminal.cpp src/threads.cpp src/windowmatch.cpp src/private-session.cpp
+HEADERS += src/backend.h src/terminal.h src/threads.h src/windowmatch.h src/private-session.h
+RESOURCES += src/resources.qrc
+SOURCES += src/toplevels.cpp $$OUT_PWD/ext-foreign-toplevel-list-v1-protocol.c

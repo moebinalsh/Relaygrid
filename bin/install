@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+if [[ ${1:-} == --package ]]; then
+    cd pkgbuild
+    makepkg -fsi
+    exit
+fi
+
+bin/build
+data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+install -Dm755 build/relaygrid "$HOME/.local/bin/relaygrid"
+install -Dm644 pkgbuild/relaygrid.svg "$data_home/icons/hicolor/scalable/apps/relaygrid.svg"
+desktop="$data_home/applications/relaygrid.desktop"
+mkdir -p -- "$(dirname -- "$desktop")"
+# Desktop launchers can start with a PATH that omits ~/.local/bin.
+executable="$HOME/.local/bin/relaygrid"
+executable=${executable//\\/\\\\}
+executable=${executable//\"/\\\"}
+executable=${executable//\$/\\\$}
+executable=${executable//\`/\\\`}
+executable=${executable//%/%%}
+executable=${executable//\\/\\\\}
+while IFS= read -r line; do
+    if [[ $line == Exec=* ]]; then
+        printf 'Exec="%s"\n' "$executable"
+    else
+        printf '%s\n' "$line"
+    fi
+done < pkgbuild/relaygrid.desktop > "$desktop"
