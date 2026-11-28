@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+cd -- "$(dirname "${BASH_SOURCE[0]}")/.."
+
+if [[ $(uname -s) == Darwin ]]; then
+    printf 'For macOS dependencies and installation, see the macOS section in README.md.\n' >&2
+    exit 1
+fi
 
 usage() {
     cat <<'HELP'
-Usage: bin/setup [--yes] [--agent codex] [--agent claude] [--tmux]
+Usage: bin/setup [--yes] [--color] [--agent codex] [--agent claude] [--tmux]
 Install RelayGrid for the current user. Repeat --agent to select both.
 Without options, a terminal prompts for agents and optional tmux.
 --yes accepts the displayed plan and skips interactive questions.
+--color enables the colored interface even when NO_COLOR is set.
 HELP
 }
 
@@ -16,12 +22,14 @@ declare -A selected=()
 declare -A names=([codex]=Codex [claude]='Claude Code')
 declare -A npm_packages=([codex]=@openai/codex [claude]=@anthropic-ai/claude-code)
 yes=false
+force_color=false
 tmux=false
 explicit=false
 while (($#)); do
     case $1 in
         --help|-h) usage; exit 0 ;;
         --yes) yes=true ;;
+        --color) force_color=true ;;
         --tmux) tmux=true; explicit=true ;;
         --agent)
             case ${2:-} in
@@ -33,7 +41,7 @@ while (($#)); do
     shift
 done
 
-[[ $(uname -s) == Linux ]] || fail 'This installer requires Linux. macOS support is pending.'
+[[ $(uname -s) == Linux ]] || fail 'This installer requires Linux.'
 (( EUID != 0 )) || fail 'Run setup as your desktop user. It will request sudo for system packages.'
 # shellcheck disable=SC1091
 source /etc/os-release
@@ -58,36 +66,232 @@ case " ${ID:-} ${ID_LIKE:-} " in
 esac
 
 export PATH="$HOME/.local/bin:$PATH"
-accent='' reset=''
-if [[ -t 1 && ${TERM:-dumb} != dumb && ! -v NO_COLOR ]]; then
-    color=7aa2f7
-    theme="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/current/theme/colors.toml"
-    if [[ -r $theme ]]; then
-        themed_color=$(sed -nE "s/^[[:space:]]*accent[[:space:]]*=[[:space:]]*[\"']#([[:xdigit:]]{6})[\"'].*/\1/p" "$theme")
-        [[ $themed_color =~ ^[[:xdigit:]]{6}$ ]] && color=$themed_color
-    fi
-    printf -v accent '\e[38;2;%d;%d;%dm' "0x${color:0:2}" "0x${color:2:2}" "0x${color:4:2}"
+# The installer uses RelayGrid's default graphite, amber, and violet palette.
+accent='' violet='' ink='' green='' bold='' reset=''
+animate=false
+if [[ -t 1 && ${TERM:-dumb} != dumb ]] && { $force_color || [[ ! -v NO_COLOR ]]; }; then
+    accent=$'\e[38;2;255;171;102m'
+    violet=$'\e[38;2;186;172;238m'
+    ink=$'\e[38;2;240;233;226m'
+    green=$'\e[38;2;154;205;169m'
+    bold=$'\e[1m'
     reset=$'\e[0m'
+    if [[ -t 0 ]] && ! $yes && [[ ! -v RELAYGRID_NO_ANIMATION ]]; then
+        animate=true
+    fi
 fi
-printf '%s' "$accent"
-cat <<'LOGO'
-  ■──■
-  │ ╱    RELAYGRID
-  ■      Linux setup · Created by Moe Bin
+
+banner_line() {
+    local inset=$1 width=$2 style=$3 label=$4
+    local left=$(( (width - ${#label}) / 2 ))
+    local right=$(( width - ${#label} - left ))
+    printf '%*s%s│%s%*s%s%s%s%*s%s│%s\n' \
+        "$inset" '' "$violet" "$reset" "$left" '' "$style" "$label" "$reset" "$right" '' "$violet" "$reset"
+}
+
+pixel_cell() {
+    local top=$1 bottom=$2
+    if [[ $top == default ]]; then
+        if [[ $bottom == default ]]; then printf '\e[49m '; else printf '\e[49m\e[38;2;%sm▄' "$bottom"; fi
+    else
+        if [[ $bottom == default ]]; then printf '\e[49m'; else printf '\e[48;2;%sm' "$bottom"; fi
+        printf '\e[38;2;%sm▀' "$top"
+    fi
+}
+
+banner_pixels() {
+    local row=$1 start=$2 count=$3 phase=$4
+    shift 4
+    local -a art=("$@")
+    local -A colors=([.]=default [D]=21\;18\;20 [B]=137\;86\;53 [O]=255\;163\;87
+        [V]=182\;164\;237 [L]=255\;240\;206 [A]=255\;171\;102 [I]=241\;230\;220)
+    local scan=$(( phase * (count + 12) / 100 - 4 ))
+    local column top bottom
+    for ((column = start; column < start + count; column++)); do
+        if (( phase < 100 && column - start > scan )); then
+            printf '%s ' "$reset"
+            continue
+        fi
+        top=${colors[${art[row]:column:1}]}
+        bottom=${colors[${art[row+1]:column:1}]}
+        if (( phase < 100 && column - start > scan - 5 )); then
+            [[ $top == default ]] || top='255;239;205'
+            [[ $bottom == default ]] || bottom='255;184;133'
+        fi
+        pixel_cell "$top" "$bottom"
+    done
+}
+
+banner_brand() {
+    local inset=$1 width=$2 phase=$3
+    local row left right count
+    local brand_width=48
+    if (( width >= 72 )); then brand_width=72; fi
+    if (( width < 48 )); then
+        # Keep the pixel icon and a readable name in a very narrow terminal.
+        left=$(( (width - 16) / 2 ))
+        right=$(( width - 16 - left ))
+        for ((row = 0; row < 16; row += 2)); do
+            printf '%*s%s│%s%*s' "$inset" '' "$violet" "$reset" "$left" ''
+            banner_pixels "$row" 0 16 "$phase" "${logo[@]}"
+            printf '%s%*s%s│%s\n' "$reset" "$right" '' "$violet" "$reset"
+        done
+        banner_line "$inset" "$width" "$bold$accent" 'RelayGrid'
+        return
+    fi
+
+    left=$(( (width - brand_width) / 2 ))
+    right=$(( width - brand_width - left ))
+    for ((row = 0; row < 16; row += 2)); do
+        printf '%*s%s│%s%*s' "$inset" '' "$violet" "$reset" "$left" ''
+        banner_pixels "$row" 0 16 "$phase" "${logo[@]}"
+        printf '%s   ' "$reset"
+        if (( brand_width == 72 )); then
+            if (( row >= 4 && row < 12 )); then
+                banner_pixels "$((row - 4))" 0 53 "$phase" "${wordmark[@]}"
+            else
+                printf '%53s' ''
+            fi
+        elif (( row < 8 )); then
+            banner_pixels "$row" 0 29 "$phase" "${wordmark[@]}"
+        else
+            count=23
+            banner_pixels "$((row - 8))" 30 "$count" "$phase" "${wordmark[@]}"
+            printf '%s%*s' "$reset" "$((29 - count))" ''
+        fi
+        printf '%s%*s%s│%s\n' "$reset" "$right" '' "$violet" "$reset"
+    done
+}
+
+banner_border() {
+    local inset=$1 width=$2 phase=$3 left=$4 right=$5
+    local scan=$(( phase * width / 100 ))
+    local column style
+    printf '%*s%s%s' "$inset" '' "$accent" "$left"
+    for ((column = 0; column < width; column++)); do
+        style=$violet
+        if (( phase == 100 || (column >= scan - 4 && column <= scan + 4) )); then style=$accent; fi
+        printf '%s─' "$style"
+    done
+    printf '%s%s%s\n' "$accent" "$right" "$reset"
+}
+
+banner_frame() {
+    local phase=$1 version=$2
+    local columns lines
+    columns=$(tput cols 2>/dev/null || true)
+    lines=$(tput lines 2>/dev/null || true)
+    [[ $columns =~ ^[1-9][0-9]*$ ]] || columns=80
+    [[ $lines =~ ^[1-9][0-9]*$ ]] || lines=24
+    if (( columns < 42 || lines < 18 )); then
+        printf 'RelayGrid v%s · Created by Moe Bin\n' "$version"
+        printf 'Link local coding sessions and hand off context.\n'
+        return
+    fi
+
+    local width=$(( columns > 82 ? 76 : columns - 6 ))
+    local inset=$(( (columns - width - 2) / 2 ))
+
+    banner_border "$inset" "$width" "$phase" '╭' '╮'
+    if [[ -n $accent ]]; then
+        banner_brand "$inset" "$width" "$phase"
+    else
+        banner_line "$inset" "$width" '' 'RelayGrid'
+    fi
+    banner_line "$inset" "$width" "$violet" "Linux setup · v$version"
+    banner_line "$inset" "$width" "$ink" 'Created by Moe Bin'
+    banner_line "$inset" "$width" "$ink" 'See your local coding agents.'
+    banner_line "$inset" "$width" "$ink" 'Link sessions and hand off context.'
+    banner_border "$inset" "$width" "$phase" '╰' '╯'
+}
+
+show_banner() {
+    local version
+    version=$(sed -nE 's/^pkgver=([[:alnum:].+-]+)$/\1/p' pkgbuild/PKGBUILD)
+    version=${version:-dev}
+    if [[ ! -t 1 ]] || $yes; then
+        printf '\nRelayGrid %s · Linux setup · Created by Moe Bin\n' "$version"
+        printf 'Link local coding sessions and hand off context.\n'
+        return
+    fi
+
+    # The app icon raster and the wordmark's original SVG pixel grid.
+    local -a logo wordmark
+    mapfile -t logo <<'LOGO'
+..DDDDDDDDDDDD..
+.DBBBBBBBBBBBBD.
+DBDDDDDDDDDDDDBD
+DBDOOODDDDDDDDBD
+DBDODOOOODDVVDBD
+DBDOOODDODDDVDBD
+DBDDDDDDLDDDVDBD
+DBDDDDDDOOODDDBD
+DBDDDDDDDDLDDDBD
+DBDDDDDDDDODDDBD
+DBDDVDDDDDOOODBD
+DBDDVVVVDDODODBD
+DBDDDDDDDDOOODBD
+DBDDDDDDDDDDDDBD
+.DBBBBBBBBBBBBD.
+..DDDDDDDDDDDD..
 LOGO
-printf '%s\n' "$reset"
+    mapfile -t wordmark < <(awk -F'"' '
+        /<path / {
+            color = $2 == "#ffab66" ? "A" : "I"
+            count = split($4, segments, "M")
+            for (i = 2; i <= count; i++) {
+                split(segments[i], coordinate, /[ h]/)
+                pixel[coordinate[1], coordinate[2]] = color
+            }
+        }
+        END {
+            for (y = 0; y < 8; y++) {
+                for (x = 0; x < 53; x++)
+                    printf "%s", (x SUBSEP y) in pixel ? pixel[x, y] : "."
+                print ""
+            }
+        }
+    ' src/wordmark.svg)
+
+    local phase
+    if $animate; then
+        # Keep the animation on a temporary screen so resizing cannot reflow
+        # prior frames into the prompts.
+        trap 'printf "\e[0m\e[?2026l\e[?25h\e[?1049l"; exit 130' INT
+        trap 'printf "\e[0m\e[?2026l\e[?25h\e[?1049l"; exit 143' TERM
+        printf '\e[?1049h\e[?25l'
+        for phase in 4 10 16 22 28 34 40 46 52 58 64 70 76 82 88 96 100; do
+            printf '\e[?2026h\e[H'
+            banner_frame "$phase" "$version"
+            printf '\e[J\e[?2026l'
+            sleep 0.065
+        done
+        printf '\e[?25h\e[?1049l'
+        trap - INT TERM
+    fi
+    printf '\n'
+    banner_frame 100 "$version"
+}
+
+section() {
+    printf '\n%s%s%s%s\n' "$bold" "$violet" "$1" "$reset"
+}
+
+show_banner
 
 if ! $yes && ! $explicit && [[ -t 0 ]]; then
+    section "Coding agents"
     for agent in codex claude; do
         if command -v "$agent" >/dev/null; then
-            printf '%s is already available.\n' "${names[$agent]}"
+            printf '  %s✓%s  %s is already available\n' "$green" "$reset" "${names[$agent]}"
         else
-            read -r -p "Install ${names[$agent]}? [y/N] " answer
+            read -r -p "  ${accent}›${reset}  Install ${names[$agent]}? [y/N] " answer
             if [[ $answer == [yY] || $answer == [yY][eE][sS] ]]; then selected[$agent]=1; fi
         fi
     done
     if ! command -v tmux >/dev/null; then
-        read -r -p 'Install tmux for live terminal viewing and input? [y/N] ' answer
+        section "Terminal integration"
+        read -r -p "  ${accent}›${reset}  Install tmux for live terminal viewing and input? [y/N] " answer
         if [[ $answer == [yY] || $answer == [yY][eE][sS] ]]; then tmux=true; fi
     fi
 fi
@@ -116,12 +320,14 @@ for package in "${packages[@]}"; do
     missing_packages+=("$package")
 done
 
-printf 'App: %s\n' "$HOME/.local/bin/relaygrid"
-printf 'System packages to install: %s\n' "${missing_packages[*]:-none}"
-printf 'Agent commands to install: %s\n' "${missing_agents[*]:-none}"
+section "Installation plan"
+printf '  %sApp%s       %s%s%s\n' "$accent" "$reset" "$ink" "$HOME/.local/bin/relaygrid" "$reset"
+printf '  %sPackages%s  %s\n' "$accent" "$reset" "${missing_packages[*]:-none}"
+printf '  %sAgents%s    %s\n' "$accent" "$reset" "${missing_agents[*]:-none}"
 if ! $yes; then
     [[ -t 0 ]] || fail 'Pass --yes for a noninteractive install.'
-    read -r -p 'Continue? [y/N] ' answer
+    printf '\n'
+    read -r -p "  ${accent}›${reset}  Continue? [y/N] " answer
     if [[ $answer != [yY] && $answer != [yY][eE][sS] ]]; then exit 0; fi
 fi
 

@@ -4,6 +4,11 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QTemporaryDir>
+#include <QFile>
+#ifdef Q_OS_MACOS
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include <QTextStream>
 #include <cstdio>
 
@@ -29,11 +34,27 @@ QStringList privateCodexArguments(const QString &runtimeDirectory)
             "-c", "sqlite_home=" + quoted(runtimeDirectory + "/sqlite"), "-"};
 }
 
+QString privateRuntimeDirectory()
+{
+#ifdef Q_OS_MACOS
+    const auto path = QString("/tmp/relaygrid-%1").arg(getuid());
+    const auto encoded = QFile::encodeName(path);
+    ::mkdir(encoded.constData(), 0700);
+    struct stat info{};
+    if (::lstat(encoded.constData(), &info) != 0 || !S_ISDIR(info.st_mode)
+            || info.st_uid != getuid() || (info.st_mode & 077))
+        return {};
+    return path;
+#else
+    return qEnvironmentVariable("XDG_RUNTIME_DIR");
+#endif
+}
+
 int runPrivateCodex(const QString &program)
 {
     QTextStream input(stdin, QIODevice::ReadOnly);
     QTextStream output(stdout, QIODevice::WriteOnly);
-    const auto runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    const auto runtime = privateRuntimeDirectory();
     if (!QDir::isAbsolutePath(runtime)) {
         output << "Private sessions require a user runtime directory.\n" << Qt::flush;
         return 1;

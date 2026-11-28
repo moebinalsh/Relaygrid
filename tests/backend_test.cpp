@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "process-info.h"
 #include "terminal.h"
 #include "threads.h"
 #include "windowmatch.h"
@@ -15,6 +16,7 @@
 #include <QSettings>
 #include <QQuickWindow>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QJSValue>
 #include <QQuickStyle>
@@ -210,6 +212,9 @@ void BackendTest::persistentSessionMetadata()
 
 void BackendTest::standalonePreview()
 {
+#ifdef Q_OS_MACOS
+    QSKIP("The Hyprland capture fixture requires Linux. Verify Screen Recording on a macOS desktop.");
+#endif
     const QJsonObject native{{"title", "Agent console"}, {"class", "foot"}};
     const QJsonObject right{{"title", "Agent console"}, {"appId", "foot"}, {"identifier", "right"}};
     const QJsonObject other{{"title", "Agent console"}, {"appId", "browser"}, {"identifier", "other"}};
@@ -380,7 +385,7 @@ void BackendTest::monitorCustomProcess()
     QCOMPARE(find(unknown).value("provider").toString(), "custom");
     backend.untrackProcess(find(unknown).value("id").toString());
     QTRY_VERIFY(find(unknown).isEmpty());
-    QVERIFY(QFile::exists(QString("/proc/%1/stat").arg(unknown)));
+    QVERIFY(isOwnedProcess(unknown));
 }
 
 void BackendTest::privateSession()
@@ -406,6 +411,7 @@ void BackendTest::privateSession()
     QCOMPARE(find(privatePid).value("title").toString(), "A private title");
     QSettings saved;
     QVERIFY(!saved.value("positions").toMap().contains(id));
+    QVERIFY(!backend.graphLayoutSnapshot().contains(id));
     QVERIFY(!saved.value("titles").toMap().contains(id));
     backend.link(id, normal);
     backend.link(normal, id);
@@ -827,9 +833,14 @@ void BackendTest::graphAndShortcuts()
     QTRY_COMPARE(window->property("selected").toString(), "demo-c");
     QTest::keyClick(window, Qt::Key_Up, Qt::AltModifier);
     QTRY_COMPARE(window->property("selected").toString(), "demo-b");
-    QTest::keyClick(window, Qt::Key_Tab, Qt::ControlModifier);
+#ifdef Q_OS_MACOS
+    constexpr auto cycleModifier = Qt::MetaModifier;
+#else
+    constexpr auto cycleModifier = Qt::ControlModifier;
+#endif
+    QTest::keyClick(window, Qt::Key_Tab, cycleModifier);
     QTRY_COMPARE_WITH_TIMEOUT(window->property("selected").toString(), "demo-c", 2800);
-    QTest::keyClick(window, Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
+    QTest::keyClick(window, Qt::Key_Tab, cycleModifier | Qt::ShiftModifier);
     QTRY_COMPARE_WITH_TIMEOUT(window->property("selected").toString(), "demo-b", 2800);
     QTest::keyClick(window, Qt::Key_F6);
     auto *switcher = window->findChild<QObject *>("command-palette");
@@ -1008,9 +1019,35 @@ void BackendTest::graphAndShortcuts()
     QTRY_COMPARE(QSettings().value("Interface/themeId").toString(), "relaygrid-particles");
     QTRY_VERIFY(!themePicker->property("visible").toBool());
 
+    const auto chooseTheme = [&](const QString &themeId) {
+        if (!QMetaObject::invokeMethod(themeButton, "clicked"))
+            return false;
+        auto *choice = findItem(findItem, window->contentItem(), "theme-choice-" + themeId);
+        return choice && QMetaObject::invokeMethod(choice, "clicked");
+    };
+    QVERIFY(chooseTheme("circuit-board"));
+    QCOMPARE(window->property("cardStyle").toString(), QString("circuit"));
+    QTRY_VERIFY(!themePicker->property("visible").toBool());
+    QVERIFY(chooseTheme("arcade"));
+    QCOMPARE(window->property("cardStyle").toString(), QString("arcade"));
+    QCOMPARE(window->property("cardRadius").toInt(), 7);
+    QTRY_VERIFY(!themePicker->property("visible").toBool());
+    QVERIFY(chooseTheme("field-notes"));
+    QCOMPARE(window->property("cardStyle").toString(), QString("notes"));
+    QTRY_VERIFY(!themePicker->property("visible").toBool());
+
     auto *help = window->findChild<QObject *>("keyboard-controls");
     QVERIFY(help && QMetaObject::invokeMethod(help, "open"));
     QTRY_VERIFY(help->property("opened").toBool());
+    auto *helpContent = findItem(findItem, window->contentItem(), "help-content");
+    auto *helpSearch = findItem(findItem, window->contentItem(), "help-search");
+    QVERIFY(helpContent && helpSearch);
+    QTRY_VERIFY(helpSearch->hasActiveFocus());
+    QVERIFY(helpSearch->setProperty("text", "Ctrl+Shift+B"));
+    QTRY_COMPARE(helpContent->property("controlResultCount").toInt(), 1);
+    QVERIFY(helpSearch->setProperty("text", "no-such-help-shortcut"));
+    QTRY_COMPARE(helpContent->property("controlResultCount").toInt(), 0);
+    QVERIFY(helpSearch->setProperty("text", QString()));
     const auto sendWheel = [window](QQuickItem *item) {
         const auto point = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
         QWheelEvent wheel(point, window->mapToGlobal(point.toPoint()), QPoint(), QPoint(0, -120),
@@ -1039,6 +1076,21 @@ void BackendTest::graphAndShortcuts()
     auto *topic = findItem(findItem, window->contentItem(), "help-guide-heading");
     QVERIFY(topic);
     QTRY_COMPARE(topic->property("text").toString(), "Link sessions");
+    QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+    QTRY_VERIFY(helpSearch->hasActiveFocus());
+    QVERIFY(helpSearch->setProperty("text", "first diverges"));
+    QTRY_COMPARE(topic->property("text").toString(), QString("Work with workers"));
+    auto *workerTopic = findItem(findItem, window->contentItem(), "help-section-4");
+    QVERIFY(workerTopic && workerTopic->isVisible());
+    QTest::keyClick(window, Qt::Key_Down);
+    QTRY_VERIFY(workerTopic->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(topic->property("text").toString(), QString("Work with workers"));
+    QVERIFY(helpSearch->setProperty("text", "no-such-guide-topic"));
+    auto *emptyGuide = findItem(findItem, window->contentItem(), "help-guide-empty");
+    QVERIFY(emptyGuide);
+    QTRY_VERIFY(emptyGuide->isVisible());
+    QVERIFY(helpSearch->setProperty("text", QString()));
     QVERIFY(QMetaObject::invokeMethod(help, "close"));
     QTRY_VERIFY(!help->property("opened").toBool());
     QTest::keyClick(window, Qt::Key_1, Qt::AltModifier);
@@ -1048,10 +1100,10 @@ void BackendTest::graphAndShortcuts()
     QTest::qWait(300);
     QVERIFY(QMetaObject::invokeMethod(window, "undoGraphLayout"));
     auto *graphFilters = findItem(findItem, window->contentItem(), "graph-session-filters");
-    auto *graphNewest = findItem(findItem, window->contentItem(), "graph-newest-first");
-    QVERIFY(graphFilters && graphNewest);
-    QCOMPARE(graphFilters->height(), graphNewest->height());
-    QCOMPARE(graphFilters->mapToScene(QPointF()).y(), graphNewest->mapToScene(QPointF()).y());
+    auto *graphBulk = findItem(findItem, window->contentItem(), "graph-bulk-action");
+    QVERIFY(graphFilters && graphBulk);
+    QCOMPARE(graphFilters->height(), graphBulk->height());
+    QCOMPARE(graphFilters->mapToScene(QPointF()).y(), graphBulk->mapToScene(QPointF()).y());
     QVERIFY(window->setProperty("hideDoneWorkers", true));
     QTRY_VERIFY(!findItem(findItem, window->contentItem(), "agent-demo-worker"));
     QVERIFY(window->setProperty("runningOnly", true));
@@ -1063,20 +1115,77 @@ void BackendTest::graphAndShortcuts()
     auto *terminalGlow = findItem(findItem, window->contentItem(), "terminal-approval-glow-demo-a");
     QVERIFY(terminalGlow && terminalGlow->property("active").toBool());
     auto *filters = findItem(findItem, window->contentItem(), "terminal-session-filters");
-    auto *terminalNewest = findItem(findItem, window->contentItem(), "terminal-newest-first");
-    QVERIFY(filters && filters->isVisible() && terminalNewest);
+    auto *terminalLayout = findItem(findItem, window->contentItem(), "terminal-layout-menu");
+    QVERIFY(filters && terminalLayout);
+    QTest::keyClick(window, Qt::Key_T, Qt::AltModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(filters->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Tab);
+    QTest::keyClick(window, Qt::Key_Tab);
+    QTRY_VERIFY(terminalLayout->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Return);
+    auto *terminalLayoutPopup = window->findChild<QObject *>("terminal-layout-popup");
+    QVERIFY(terminalLayoutPopup);
+    QTRY_VERIFY(terminalLayoutPopup->property("opened").toBool());
+    const auto densityBefore = window->property("terminalDensity");
+    auto *compact = findItem(findItem, window->contentItem(), "terminal-layout-compact");
+    QVERIFY(compact && compact->isVisible() && QMetaObject::invokeMethod(compact, "clicked"));
+    QTRY_COMPARE(window->property("terminalDensity").toString(), QString("compact"));
+    QTRY_VERIFY(!terminalLayoutPopup->property("visible").toBool());
+    QVERIFY(window->setProperty("terminalDensity", densityBefore));
+    QVERIFY(filters->isVisible());
+    QCOMPARE(filters->height(), terminalLayout->height());
     QCOMPARE(filters->mapToScene(QPointF(0, filters->height() / 2)).y(),
-             terminalNewest->mapToScene(QPointF(0, terminalNewest->height() / 2)).y());
-    QVERIFY(QMetaObject::invokeMethod(terminalNewest, "clicked"));
-    QVERIFY(window->property("showCreatedTimes").toBool());
-    QVERIFY(QMetaObject::invokeMethod(terminalNewest, "clicked"));
-    QVERIFY(!window->property("showCreatedTimes").toBool());
-    QVERIFY(QMetaObject::invokeMethod(filters, "clicked"));
+             terminalLayout->mapToScene(QPointF(0, terminalLayout->height() / 2)).y());
+    QTest::keyClick(window, Qt::Key_T, Qt::AltModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(filters->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Return);
+    auto *filterPopup = window->findChild<QObject *>("terminal-session-filters-popup");
+    QVERIFY(filterPopup);
+    QTRY_VERIFY(filterPopup->property("opened").toBool());
+    auto *filterCreatedTime = findItem(findItem, window->contentItem(), "terminal-session-filters-created-time");
+    auto *filterApprovals = findItem(findItem, window->contentItem(), "terminal-session-filters-approvals-first");
+    QVERIFY(filterCreatedTime && filterApprovals && filterCreatedTime->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Tab);
+    QTRY_VERIFY(filterApprovals->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Space);
+    QTRY_VERIFY(window->property("approvalsFirst").toBool());
+    QTest::keyClick(window, Qt::Key_Space);
+    QTRY_VERIFY(!window->property("approvalsFirst").toBool());
+    QTest::keyClick(window, Qt::Key_Tab);
+    auto *terminalNewest = findItem(findItem, window->contentItem(), "terminal-session-filters-newest-first");
+    QVERIFY(terminalNewest);
+    QTRY_VERIFY(terminalNewest->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Space);
+    QTRY_VERIFY(window->property("showCreatedTimes").toBool());
+    QTest::keyClick(window, Qt::Key_Space);
+    QTRY_VERIFY(!window->property("showCreatedTimes").toBool());
     QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!filterPopup->property("visible").toBool());
+    QTRY_VERIFY(filters->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Tab);
+    auto *bulkControl = findItem(findItem, window->contentItem(), "terminal-bulk-action");
+    QVERIFY(bulkControl);
+    QTRY_VERIFY(bulkControl->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Return);
+    auto *bulkFromToolbar = window->findChild<QObject *>("bulk-actions");
+    QVERIFY(bulkFromToolbar);
+    QTRY_VERIFY(bulkFromToolbar->property("opened").toBool());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!bulkFromToolbar->property("visible").toBool());
     QVERIFY(QMetaObject::invokeMethod(window, "clearSessionFilters"));
     QTRY_COMPARE(grid->property("count").toInt(), 3);
+    auto *approvalTile = findItem(findItem, window->contentItem(), "terminal-tile-demo-a");
+    QVERIFY(approvalTile);
+    QVERIFY(QMetaObject::invokeMethod(window, "toggleViewNewest"));
+    QTRY_COMPARE(approvalTile->property("index").toInt(), 2);
+    QVERIFY(window->setProperty("approvalsFirst", true));
+    QTRY_COMPARE(approvalTile->property("index").toInt(), 0);
+    QVERIFY(window->setProperty("approvalsFirst", false));
+    QVERIFY(QMetaObject::invokeMethod(window, "toggleViewNewest"));
     QTest::keyClick(window, Qt::Key_1, Qt::AltModifier);
     QTRY_COMPARE(window->property("workspaceMode").toInt(), 0);
+    QTest::keyClick(window, Qt::Key_T, Qt::AltModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(graphFilters->hasActiveFocus());
     QVERIFY(QMetaObject::invokeMethod(window, "selectAgent", Q_ARG(QVariant, "demo-a"), Q_ARG(QVariant, false)));
     auto *sessionUsage = window->findChild<QQuickItem *>("selected-session-usage");
     auto *sessionTotal = window->findChild<QQuickItem *>("selected-session-token-total");
@@ -1085,10 +1194,23 @@ void BackendTest::graphAndShortcuts()
     QCOMPARE(sessionTotal->property("text").toString(), QString("%1 tokens").arg(QLocale().toString(31600)));
     QVERIFY(QMetaObject::invokeMethod(window, "selectAgent", Q_ARG(QVariant, "demo-b"), Q_ARG(QVariant, false)));
     QTRY_VERIFY(!sessionTotal->isVisible());
-    QVERIFY(QMetaObject::invokeMethod(graphNewest, "clicked"));
+    QVERIFY(window->setProperty("approvalsFirst", true));
+    QTRY_VERIFY(window->property("approvalPositions").value<QJSValue>().property("demo-a").isObject());
+    const auto pinnedY = window->property("approvalPositions").value<QJSValue>().property("demo-a").property("y").toNumber();
+    QVERIFY(pinnedY < backend.agents().at(1).toMap().value("y").toDouble());
+    QVERIFY(window->setProperty("approvalsFirst", false));
+    QTest::keyClick(window, Qt::Key_T, Qt::AltModifier | Qt::ShiftModifier);
+    QTest::keyClick(window, Qt::Key_Return);
+    auto *graphFilterPopup = window->findChild<QObject *>("graph-session-filters-popup");
+    QVERIFY(graphFilterPopup);
+    QTRY_VERIFY(graphFilterPopup->property("opened").toBool());
+    auto *graphNewest = findItem(findItem, window->contentItem(), "graph-session-filters-newest-first");
+    QVERIFY(graphNewest && QMetaObject::invokeMethod(graphNewest, "clicked"));
     QVERIFY(window->property("showCreatedTimes").toBool());
     QVERIFY(QMetaObject::invokeMethod(graphNewest, "clicked"));
     QVERIFY(!window->property("showCreatedTimes").toBool());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!graphFilterPopup->property("visible").toBool());
     auto *glow = findItem(findItem, window->contentItem(), "graph-approval-glow-demo-a");
     QVERIFY(glow && glow->property("active").toBool());
     auto *queueButton = findItem(findItem, window->contentItem(), "graph-approval-queue");
@@ -1101,7 +1223,9 @@ void BackendTest::graphAndShortcuts()
     QVERIFY(queued && QMetaObject::invokeMethod(queued, "clicked"));
     QTRY_COMPARE(window->property("selected").toString(), QString("demo-a"));
     auto *badge = findItem(findItem, window->contentItem(), "graph-approval-demo-a");
-    QVERIFY(badge && QMetaObject::invokeMethod(badge, "clicked"));
+    QVERIFY(badge && badge->isVisible());
+    QTRY_VERIFY(!queue->property("visible").toBool());
+    QTest::keyClick(window, Qt::Key_A, Qt::AltModifier | Qt::ShiftModifier);
     auto *review = window->findChild<QObject *>("approval-review");
     QVERIFY(review);
     QTRY_VERIFY(review->property("opened").toBool());
@@ -1114,6 +1238,18 @@ void BackendTest::graphAndShortcuts()
     auto *bulk = window->findChild<QObject *>("bulk-actions");
     QVERIFY(bulk);
     QTRY_VERIFY(bulk->property("opened").toBool());
+    auto *bulkStatus = findItem(findItem, window->contentItem(), "bulk-status");
+    auto *bulkOrder = findItem(findItem, window->contentItem(), "bulk-order");
+    auto *bulkList = findItem(findItem, window->contentItem(), "bulk-list");
+    QVERIFY(bulkStatus && bulkOrder && bulkList);
+    QVERIFY(bulkStatus->setProperty("currentIndex", 4));
+    QTRY_COMPARE(bulkList->property("count").toInt(), 1);
+    QVERIFY(bulkStatus->setProperty("currentIndex", 0));
+    QVERIFY(bulkOrder->setProperty("currentIndex", 2));
+    QTRY_COMPARE(bulk->property("matches").value<QJSValue>().property(0).property("id").toString(), QString("demo-worker"));
+    QVERIFY(bulkOrder->setProperty("currentIndex", 1));
+    QTRY_COMPARE(bulk->property("matches").value<QJSValue>().property(0).property("id").toString(), QString("demo-a"));
+    QVERIFY(bulkOrder->setProperty("currentIndex", 0));
     QTest::keyClick(window, Qt::Key_Down);
     QTest::keyClick(window, Qt::Key_Space);
     QTRY_COMPARE(bulk->property("sessions").toInt(), 1);
@@ -1135,6 +1271,120 @@ void BackendTest::graphAndShortcuts()
     QTRY_VERIFY(findResults->property("contentY").toDouble() > findStart + 2);
     const auto findMid = findResults->property("contentY").toDouble();
     QTRY_VERIFY(findResults->property("contentY").toDouble() > findMid + 2);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!switcher->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(window, "frameGraph", Q_ARG(QVariant, false)));
+    auto *output = findItem(findItem, window->contentItem(), "link-output-demo-a");
+    auto *input = findItem(findItem, window->contentItem(), "link-input-demo-c");
+    QVERIFY(output && input && input->isVisible());
+    const auto source = output->mapToScene(QPointF(output->width() / 2 - 2, output->height() / 2)).toPoint();
+    const auto target = input->mapToScene(QPointF(input->width() / 2, input->height() / 2)).toPoint();
+    const auto wiresBeforeDrag = backend.wires();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, source);
+    QTRY_COMPARE(window->property("linkDragFrom").toString(), QString("demo-a"));
+    const auto miss = target + QPoint(35, 0);
+    QTest::mouseMove(window, miss);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, miss);
+    QCOMPARE(backend.wires(), wiresBeforeDrag);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, source);
+    QTest::mouseMove(window, target);
+    QTRY_COMPARE(window->property("linkDropTarget").toString(), QString("demo-c"));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, target);
+    QVERIFY(backend.wires().contains(QVariantMap{{"source", "demo-a"}, {"target", "demo-c"}}));
+    QCOMPARE(window->property("contextFrom").toString(), QString("demo-a"));
+    QVERIFY(QMetaObject::invokeMethod(themeButton, "clicked"));
+    QTRY_VERIFY(themePicker->property("opened").toBool());
+    auto *layoutTab = findItem(findItem, window->contentItem(), "appearance-layout-tab");
+    QVERIFY(layoutTab && QMetaObject::invokeMethod(layoutTab, "clicked"));
+    const auto themeAccent = window->property("accent");
+    auto *classicCards = findItem(findItem, window->contentItem(), "appearance-card-classic");
+    auto *themeCards = findItem(findItem, window->contentItem(), "appearance-card-theme");
+    auto *spaciousTiles = findItem(findItem, window->contentItem(), "appearance-terminal-spacious");
+    auto *listLayout = findItem(findItem, window->contentItem(), "appearance-graph-list");
+    QVERIFY(classicCards && themeCards && spaciousTiles && listLayout);
+    QVERIFY(classicCards->isVisible() && QMetaObject::invokeMethod(classicCards, "clicked"));
+    QCOMPARE(window->property("cardStyle").toString(), QString());
+    QCOMPARE(window->property("accent"), themeAccent);
+    QVERIFY(QMetaObject::invokeMethod(themeCards, "clicked"));
+    QCOMPARE(window->property("cardStyle").toString(), QString("notes"));
+    QVERIFY(QMetaObject::invokeMethod(spaciousTiles, "clicked"));
+    QCOMPARE(window->property("terminalDensity").toString(), QString("spacious"));
+    QTRY_COMPARE(QSettings().value("Interface/terminalDensity").toString(), QString("spacious"));
+    QVERIFY(QMetaObject::invokeMethod(listLayout, "clicked"));
+    QCOMPARE(backend.agents().first().toMap().value("x"), backend.agents().last().toMap().value("x"));
+    auto *compactTiles = findItem(findItem, window->contentItem(), "appearance-terminal-compact");
+    auto *resetLayout = findItem(findItem, window->contentItem(), "appearance-reset-layout");
+    auto *profilesTab = findItem(findItem, window->contentItem(), "appearance-profiles-tab");
+    auto *themeTab = findItem(findItem, window->contentItem(), "appearance-theme-tab");
+    QVERIFY(compactTiles && resetLayout && profilesTab && themeTab);
+    QVERIFY(QMetaObject::invokeMethod(classicCards, "clicked"));
+    QVERIFY(QMetaObject::invokeMethod(compactTiles, "clicked"));
+    backend.place("demo-a", 901, 383);
+    QVERIFY(QMetaObject::invokeMethod(profilesTab, "clicked"));
+
+    auto *profileName = findItem(findItem, window->contentItem(), "appearance-profile-name");
+    auto *save = findItem(findItem, window->contentItem(), "appearance-profile-save");
+    auto *load = findItem(findItem, window->contentItem(), "appearance-profile-load");
+    auto *removeProfile = findItem(findItem, window->contentItem(), "appearance-profile-remove");
+    QVERIFY(profileName && save && load && removeProfile);
+    QVERIFY(profileName->setProperty("text", "Review desk"));
+    QVERIFY(QMetaObject::invokeMethod(save, "clicked"));
+    auto profile = window->property("appearanceProfiles").value<QJSValue>().property(0);
+    QCOMPARE(profile.property("name").toString(), QString("Review desk"));
+    QCOMPARE(profile.property("positions").property("demo-a").property(0).toInt(), 901);
+
+    QVERIFY(QMetaObject::invokeMethod(layoutTab, "clicked"));
+    QVERIFY(QMetaObject::invokeMethod(resetLayout, "clicked"));
+    QCOMPARE(window->property("cardStyle").toString(), QString("notes"));
+    QCOMPARE(window->property("terminalDensity").toString(), QString("spacious"));
+    QVERIFY(backend.agents().first().toMap().value("x").toInt() != 901);
+
+    QVERIFY(QMetaObject::invokeMethod(classicCards, "clicked"));
+    QVERIFY(QMetaObject::invokeMethod(themeTab, "clicked"));
+    auto *arcadeChoice = findItem(findItem, window->contentItem(), "theme-choice-arcade");
+    QVERIFY(arcadeChoice && arcadeChoice->isVisible() && QMetaObject::invokeMethod(arcadeChoice, "clicked"));
+    QTRY_VERIFY(!themePicker->property("visible").toBool());
+    QCOMPARE(window->property("cardStyle").toString(), QString("arcade"));
+    QCOMPARE(window->property("terminalDensity").toString(), QString("compact"));
+    QVERIFY(QMetaObject::invokeMethod(themeButton, "clicked"));
+    QTRY_VERIFY(themePicker->property("opened").toBool());
+    QVERIFY(QMetaObject::invokeMethod(profilesTab, "clicked"));
+    QVERIFY(load->isEnabled() && QMetaObject::invokeMethod(load, "clicked"));
+    QCOMPARE(window->property("cardStyle").toString(), QString());
+    QCOMPARE(window->property("terminalDensity").toString(), QString("compact"));
+    QCOMPARE(backend.agents().first().toMap().value("x").toInt(), 901);
+    QTRY_VERIFY(!themePicker->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(themeButton, "clicked"));
+    QTRY_VERIFY(themePicker->property("opened").toBool());
+    QVERIFY(removeProfile->isEnabled() && QMetaObject::invokeMethod(removeProfile, "clicked"));
+    QVERIFY(window->property("appearanceProfiles").value<QJSValue>().property(0).isNull());
+    QVERIFY(QMetaObject::invokeMethod(themePicker, "close"));
+    QTRY_VERIFY(!themePicker->property("visible").toBool());
+    QQmlComponent stripComponent(&engine, QUrl("qrc:/SessionStrip.qml"));
+    QVERIFY2(stripComponent.isReady(), qPrintable(stripComponent.errorString()));
+    QScopedPointer<QObject> narrowObject(stripComponent.createWithInitialProperties({
+        {"shell", QVariant::fromValue(window)}, {"width", 235}, {"height", 43}}));
+    auto *narrowStrip = qobject_cast<QQuickItem *>(narrowObject.data());
+    QVERIFY2(narrowStrip, qPrintable(stripComponent.errorString()));
+    narrowStrip->setParentItem(window->contentItem());
+    narrowStrip->setZ(100);
+    QVERIFY(window->setProperty("selected", "demo-a"));
+    QTRY_VERIFY(narrowStrip->property("overflow").toBool());
+    QTRY_COMPARE(narrowStrip->property("currentPage").toInt(), 0);
+    auto *narrowViewport = findItem(findItem, narrowStrip, "session-tab-viewport");
+    auto *narrowRow = findItem(findItem, narrowStrip, "session-tab-row");
+    auto *nextTabs = findItem(findItem, narrowStrip, "next-session-tabs");
+    QVERIFY(narrowViewport && narrowRow && nextTabs && nextTabs->isVisible());
+    QTRY_VERIFY(narrowRow->width() > 0 && narrowRow->width() <= narrowViewport->width() + 0.01);
+    QVERIFY(QMetaObject::invokeMethod(nextTabs, "clicked"));
+    QTRY_COMPARE(narrowStrip->property("currentPage").toInt(), 1);
+    QTRY_VERIFY(narrowRow->width() <= narrowViewport->width() + 0.01);
+    QVERIFY(window->setProperty("selected", "demo-c"));
+    QTRY_VERIFY(findItem(findItem, narrowStrip, "session-tab-demo-c"));
+    narrowStrip->setWidth(900);
+    QTRY_VERIFY(!narrowStrip->property("overflow").toBool());
+    QTRY_COMPARE(narrowStrip->property("currentPage").toInt(), 0);
+    QTRY_VERIFY(findItem(findItem, narrowStrip, "session-tab-demo-a"));
     QCOMPARE(warnings.size(), 0);
 }
 

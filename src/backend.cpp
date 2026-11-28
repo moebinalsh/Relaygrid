@@ -3,6 +3,11 @@
 #include <QCryptographicHash>
 #include <QtMath>
 #include "threads.h"
+#include "process-info.h"
+#ifdef Q_OS_MACOS
+#include "desktop-mac.h"
+#endif
+#include "private-session.h"
 #include "terminal.h"
 #include "windowmatch.h"
 #include <QCoreApplication>
@@ -27,12 +32,15 @@
 #include <utility>
 #include <QStandardPaths>
 #include <QTimer>
+#include <QTemporaryFile>
 #include <QUuid>
 #include <QtConcurrentRun>
 #include <QtConcurrentMap>
 #include <cmath>
 #include <unistd.h>
+#ifdef Q_OS_LINUX
 #include <sys/syscall.h>
+#endif
 #include <sys/stat.h>
 #include <signal.h>
 #include <cerrno>
@@ -65,18 +73,7 @@ CommandResult command(const QString &program, const QStringList &args, int timeo
             QString::fromUtf8(process.readAllStandardError()).trimmed().left(280)};
 }
 
-QByteArray readFile(const QString &path, qint64 limit = 65536)
-{
-    QFile file(path);
-    return file.open(QIODevice::ReadOnly) ? file.read(limit) : QByteArray();
-}
-
-struct Proc {
-    int parent = 0;
-    QString start;
-    quint64 cpuTicks = 0;
-    QString group;
-    QString foreground;
+struct Proc : ProcessStamp {
     QString provider;
     QString cwd;
     QString herdrPane;
@@ -96,32 +93,15 @@ const QHash<QString, QString> providers{
     {"hermes", "Hermes Agent"}, {"omp", "Oh My Pi"}
 };
 
-Proc processStamp(int pid)
-{
-    const QByteArray stat = readFile(QString("/proc/%1/stat").arg(pid), 8192);
-    const auto end = stat.lastIndexOf(')');
-    if (end < 0)
-        return {};
-    const auto fields = stat.mid(end + 2).split(' ');
-    if (fields.size() < 20 || fields[0] == "Z")
-        return {};
-    Proc info;
-    info.parent = fields[1].toInt();
-    info.start = QString::fromLatin1(fields[19]);
-    info.cpuTicks = fields[11].toULongLong() + fields[12].toULongLong();
-    info.group = QString::fromLatin1(fields[2]);
-    info.foreground = QString::fromLatin1(fields[5]);
-    return info;
-}
-
 Proc processInfo(int pid, bool custom = false)
 {
-    const QString root = QString("/proc/%1").arg(pid);
-    Proc info = processStamp(pid);
+    Proc info;
+    static_cast<ProcessStamp &>(info) = processStamp(pid);
     if (info.start.isEmpty())
         return info;
-    const auto args = readFile(root + "/cmdline").split('\0');
-    const auto executable = QFileInfo(QFile::symLinkTarget(root + "/exe")).fileName();
+    const auto executable = QFileInfo(processExecutable(pid)).fileName();
+    const auto description = processArguments(pid);
+    const auto &args = description.words;
     const auto argv0 = args.isEmpty() ? QString() : QFileInfo(QString::fromUtf8(args[0])).fileName();
     auto name = providers.contains(executable) ? executable : argv0;
     if ((executable == "node" || executable == "bun" || executable.startsWith("python"))
@@ -139,7 +119,7 @@ Proc processInfo(int pid, bool custom = false)
             if (entry.contains("/@qwen-code/")) name = "qwen";
         }
     }
-    info.privateSession = argv0 == "relaygrid" && args.value(1) == "--private-codex";
+    info.privateSession = argv0.compare("relaygrid", Qt::CaseInsensitive) == 0 && args.value(1) == "--private-codex";
     if (info.privateSession)
         name = "codex";
     if (name == "agent" && !QString::fromUtf8(args.value(0)).contains("cursor", Qt::CaseInsensitive))
@@ -150,13 +130,9 @@ Proc processInfo(int pid, bool custom = false)
                                        "queue", "login", "completion", "doctor", "--help", "--version"};
         if (custom || !helpers.contains(sub)) {
             info.provider = custom && !info.privateSession ? QString("custom") : name;
-            info.cwd = QFile::symLinkTarget(root + "/cwd");
-            for (int fd = 0; fd <= 2 && info.tty.isEmpty(); ++fd) {
-                const auto device = QFile::symLinkTarget(root + QString("/fd/%1").arg(fd));
-                if (device.startsWith("/dev/pts/"))
-                    info.tty = device;
-            }
-            const auto environment = readFile(root + "/environ").split('\0');
+            info.cwd = processDirectory(pid);
+            info.tty = processTerminal(pid);
+            const auto environment = processArguments(pid, true).environment;
             for (const auto &entry : environment) {
                 if (entry.startsWith("HERDR_PANE_ID="))
                     info.herdrPane = QString::fromUtf8(entry.mid(14));
@@ -185,7 +161,7 @@ Proc processInfo(int pid, bool custom = false)
 
 QString processKey(int pid, const QString &start)
 {
-    static const QString boot = QString::fromLatin1(readFile("/proc/sys/kernel/random/boot_id").trimmed());
+    static const QString boot = processBootId();
     return QString("%1:%2:%3").arg(boot).arg(pid).arg(start);
 }
 
@@ -203,14 +179,9 @@ QVariantMap discover(const QVariantMap &tracked, const QVariantMap &knownSession
                      const QVariantMap &delegations, const QVariantMap &confirmedSessions)
 {
     QHash<int, Proc> processes;
-    const auto entries = QDir("/proc").entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
     QList<int> candidates;
     QSet<int> wrappers;
-    for (const auto &entry : entries) {
-        bool numeric;
-        const int pid = entry.toInt(&numeric);
-        if (!numeric || QFileInfo("/proc/" + entry).ownerId() != getuid())
-            continue;
+    for (const int pid : ownedProcessIds()) {
         Proc info = processInfo(pid);
         if (info.start.isEmpty())
             continue;
@@ -320,10 +291,6 @@ QVariantMap discover(const QVariantMap &tracked, const QVariantMap &knownSession
 
     QVariantList result;
     QVariantMap cpuSamples;
-    timespec uptime{};
-    const bool hasBootClock = clock_gettime(CLOCK_BOOTTIME, &uptime) == 0;
-    const auto ticksPerSecond = qMax(1L, sysconf(_SC_CLK_TCK));
-    const auto bootTime = QDateTime::currentSecsSinceEpoch() - uptime.tv_sec;
     std::sort(candidates.begin(), candidates.end());
     for (const int pid : candidates) {
         if (wrappers.contains(pid))
@@ -349,11 +316,10 @@ QVariantMap discover(const QVariantMap &tracked, const QVariantMap &knownSession
         }
         ticks.insert(QString::number(pid) + ':' + proc.start, QVariant::fromValue(proc.cpuTicks));
         cpuSamples.insert(key, ticks);
-        const auto startedAt = hasBootClock ? bootTime + proc.start.toLongLong() / ticksPerSecond : 0;
         result << QVariantMap{{"id", key}, {"tracked", tracked.contains(key)}, {"privateSession", proc.privateSession}, {"pid", pid}, {"start", proc.start},
                               {"provider", proc.provider}, {"name", providers.value(proc.provider, QObject::tr("Tracked agent"))},
                               {"codexThread", proc.provider == "codex" && !proc.privateSession ? codexThreadForProcess(pid, descendants) : QString()},
-                              {"processStartedAt", qint64(startedAt)},
+                              {"processStartedAt", proc.startedAt},
                               {"project", QFileInfo(cwd).fileName()}, {"cwd", cwd},
                               {"pane", herdr ? proc.herdrPane : tmuxPane.id},
                               {"tmuxSessionId", tmuxPane.sessionId}, {"tmuxSessionName", tmuxPane.sessionName},
@@ -523,6 +489,7 @@ QString stopAgent(const QVariantMap &agent)
     const int pid = agent.value("pid").toInt();
     if (pid <= 1)
         return QObject::tr("The agent process is no longer available.");
+#ifdef Q_OS_LINUX
     // A pidfd pins the selected process across validation and signaling.
     const int process = syscall(SYS_pidfd_open, pid, 0);
     if (process < 0)
@@ -534,6 +501,12 @@ QString stopAgent(const QVariantMap &agent)
     const auto status = syscall(SYS_pidfd_send_signal, process, SIGTERM, nullptr, 0);
     const int error = errno;
     ::close(process);
+#else
+    if (!isOwnedProcess(pid) || !isSameProcess(agent))
+        return QObject::tr("The agent process has changed or already exited.");
+    const auto status = kill(pid, SIGTERM);
+    const int error = errno;
+#endif
     return status < 0 ? QObject::tr("Could not stop the agent. %1").arg(QString::fromLocal8Bit(strerror(error))) : QString();
 }
 
@@ -543,6 +516,7 @@ bool validWindowAddress(const QString &address)
     return pattern.match(address).hasMatch();
 }
 
+#ifdef Q_OS_LINUX
 QString focusWindow(const QString &address)
 {
     const auto selector = "address:" + address;
@@ -556,12 +530,14 @@ QString focusWindow(const QString &address)
     return QObject::tr("Could not focus the original terminal window.");
 }
 
+#endif
+
 QJsonObject terminalWindow(const QVariantMap &node, const QJsonArray &clients)
 {
     const auto knownAddress = node.value("knownWindowAddress").toString();
     const auto knownId = node.value("knownWindowId").toString();
     static const QRegularExpression terminalClass(
-        R"((^org\.omarchy\.agent$)|(^|[._-])(foot|footclient|alacritty|kitty|ghostty|wezterm|konsole|gnome-terminal|ptyxis|kgx|xfce4-terminal|tilix|xterm|st|rio|warpterminal)([._-]|$))",
+        R"((^org\.omarchy\.agent$)|(^|[._-])(foot|footclient|alacritty|kitty|ghostty|wezterm|konsole|gnome-terminal|ptyxis|kgx|xfce4-terminal|tilix|xterm|st|rio|warpterminal|warp|terminal|iterm2|tabby|hyper)([._-]|$))",
         QRegularExpression::CaseInsensitiveOption);
     for (int pid = node.value("pid").toInt(); pid > 1;) {
         QJsonObject match;
@@ -570,7 +546,7 @@ QJsonObject terminalWindow(const QVariantMap &node, const QJsonArray &clients)
             const auto client = entry.toObject();
             if (client.value("pid").toInt() != pid || !client.value("mapped").toBool(true))
                 continue;
-            const auto exe = QFileInfo(QFile::symLinkTarget(QString("/proc/%1/exe").arg(pid))).fileName();
+            const auto exe = QFileInfo(processExecutable(pid)).fileName();
             if (!terminalClass.match(client.value("class").toString()).hasMatch()
                     && !terminalClass.match(client.value("initialClass").toString()).hasMatch()
                     && !terminalClass.match(exe).hasMatch())
@@ -594,6 +570,7 @@ QJsonObject terminalWindow(const QVariantMap &node, const QJsonArray &clients)
     return {};
 }
 
+#ifdef Q_OS_LINUX
 QByteArray captureWindow(const QString &identifier, QString &error)
 {
     if (identifier.isEmpty() || identifier.size() > 256)
@@ -620,6 +597,8 @@ QByteArray captureWindow(const QString &identifier, QString &error)
     return png;
 }
 
+#endif
+
 QVariantMap capturePaneFrame(const QVariantMap &node)
 {
     const auto id = node.value("id").toString();
@@ -643,6 +622,47 @@ QVariantMap capturePaneFrame(const QVariantMap &node)
 
 void captureWindowFrames(QPromise<QVariantMap> &promise, const QList<QVariantMap> &targets)
 {
+#ifdef Q_OS_MACOS
+    const auto clients = macDesktopWindows();
+    const bool allowed = macCaptureAllowed();
+    QHash<QString, QVariantMap> images;
+    for (const auto &node : targets) {
+        if (promise.isCanceled())
+            return;
+        const auto id = node.value("id").toString();
+        if (!isSameProcess(node)) {
+            promise.addResult(QVariantMap{{id, QVariantMap{{"previewError", "process"}}}});
+            continue;
+        }
+        const auto client = terminalWindow(node, clients);
+        if (client.isEmpty()) {
+            promise.addResult(QVariantMap{{id, QVariantMap{{"previewError", "match"},
+                {"previewDetail", QObject::tr("macOS did not report a unique terminal window for this process.")}}}});
+            continue;
+        }
+        const auto identifier = client.value("stableId").toString();
+        if (!images.contains(identifier)) {
+            QVariantMap frame{{"windowAddress", client.value("address").toString()}, {"windowId", identifier}};
+            if (!allowed) {
+                frame.insert("previewError", "permission");
+                frame.insert("previewDetail", QObject::tr("Allow Screen Recording for RelayGrid to see this window."));
+            } else {
+                QString error;
+                auto image = macCaptureWindow(identifier.toUInt(), client.value("pid").toInt(), error);
+                if (image.isNull()) {
+                    frame.insert("previewError", "capture");
+                    frame.insert("previewDetail", error);
+                } else {
+                    const QByteArrayView bytes(reinterpret_cast<const char *>(image.constBits()), image.sizeInBytes());
+                    frame.insert("frameId", QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()));
+                    frame.insert("windowImage", std::move(image));
+                }
+            }
+            images.insert(identifier, frame);
+        }
+        promise.addResult(QVariantMap{{id, images.value(identifier)}});
+    }
+#else
     QJsonArray clients;
     QJsonArray toplevels;
     const auto desktop = command("hyprctl", {"-j", "clients"}, 1200);
@@ -706,6 +726,7 @@ void captureWindowFrames(QPromise<QVariantMap> &promise, const QList<QVariantMap
         }
         promise.addResult(QVariantMap{{id, images.value(identifier)}});
     }
+#endif
 }
 
 QString displayName(const QVariantMap &node)
@@ -812,7 +833,15 @@ Backend::Backend(bool demo, QObject *parent) : QObject(parent), m_demo(demo)
     });
     connect(&m_focus, &QFutureWatcher<QString>::finished, this, [this] {
         m_focusBusy = false;
+#ifdef Q_OS_MACOS
+        const auto result = m_focus.result();
+        bool matched = false;
+        const int owner = result.toInt(&matched);
+        setMessage(!matched ? result : macActivateTerminal(owner)
+            ? tr("Focused the original terminal app.") : tr("Could not focus the original terminal app."));
+#else
         setMessage(m_focus.result());
+#endif
         const auto id = std::exchange(m_focusQueuedId, {});
         const auto address = std::exchange(m_focusQueuedAddress, {});
         if (!id.isEmpty())
@@ -835,7 +864,7 @@ Backend::Backend(bool demo, QObject *parent) : QObject(parent), m_demo(demo)
                         {"project","api-service"},{"cwd","/work/api-service"},{"pane","%2"}},
             QVariantMap{{"id","demo-c"},{"createdAt", now - 1800},{"pid",3281},{"provider","opencode"},{"name","OpenCode"},{"activityState","idle"},
                         {"project","ui-kit"},{"cwd","/work/ui-kit"},{"pane","%3"}},
-            QVariantMap{{"id","demo-worker"},{"provider","codex"},{"kind","worker"},{"name","reviewer"},
+            QVariantMap{{"id","demo-worker"},{"createdAt", now - 900},{"provider","codex"},{"kind","worker"},{"name","reviewer"},
                         {"project","api-service"},{"cwd","/work/api-service"},{"parent","demo-a"},{"workerState","done"}},
         });
         link("demo-a", "demo-b");
@@ -894,7 +923,7 @@ void Backend::refresh()
 void Backend::trackProcess(int pid, const QString &title)
 {
     if (m_demo || pid <= 1 || pid == QCoreApplication::applicationPid()
-            || QFileInfo(QString("/proc/%1").arg(pid)).ownerId() != getuid()) {
+            || !isOwnedProcess(pid)) {
         setMessage(tr("Enter the PID of a running process owned by your user."));
         return;
     }
@@ -928,7 +957,7 @@ void Backend::untrackProcess(const QString &id)
 void Backend::applyActivitySamples(QVariantList &agents, const QVariantMap &samples)
 {
     const auto now = QDateTime::currentMSecsSinceEpoch();
-    const auto minimumTicks = quint64(qMax(2L, sysconf(_SC_CLK_TCK) / 8));
+    const auto minimumTicks = quint64(qMax(2L, processCpuTicksPerSecond() / 8));
     QHash<QString, qint64> recent;
     for (auto &entry : agents) {
         auto node = entry.toMap();
@@ -1351,6 +1380,33 @@ void Backend::setNewestLayout(bool enabled)
     }
 }
 
+QVariantMap Backend::graphLayoutSnapshot() const
+{
+    auto snapshot = m_newestLayout ? m_beforeNewest : m_positions;
+    for (const auto &id : m_privateIds)
+        snapshot.remove(id);
+    return snapshot;
+}
+
+void Backend::restoreGraphLayout(const QVariantMap &snapshot)
+{
+    auto positions = m_positions;
+    for (auto it = snapshot.cbegin(); it != snapshot.cend(); ++it) {
+        if (m_privateIds.contains(it.key()) || !positions.contains(it.key()))
+            continue;
+        const auto point = it.value().toList();
+        if (point.size() != 2)
+            continue;
+        bool validX = false;
+        bool validY = false;
+        const auto x = point[0].toDouble(&validX);
+        const auto y = point[1].toDouble(&validY);
+        if (validX && validY && std::isfinite(x) && std::isfinite(y))
+            positions.insert(it.key(), QVariantList{x, y});
+    }
+    commitArrangement(std::move(positions));
+}
+
 void Backend::resetArrange()
 {
     if (m_agents.isEmpty())
@@ -1386,7 +1442,7 @@ void Backend::runDemoWorker()
     nodes.erase(std::remove_if(nodes.begin(), nodes.end(), [&id](const QVariant &node) {
         return node.toMap().value("id").toString() == id;
     }), nodes.end());
-    nodes << QVariantMap{{"id", id}, {"kind", "worker"}, {"provider", "codex"}, {"name", tr("project-probe")},
+    nodes << QVariantMap{{"id", id}, {"kind", "worker"}, {"createdAt", QDateTime::currentSecsSinceEpoch()}, {"provider", "codex"}, {"name", tr("project-probe")},
                          {"project", "api-service"}, {"cwd", "/work/api-service"},
                          {"parent", "demo-a"}, {"workerState", "working"}};
     m_demoWorkerRunning = true;
@@ -1968,6 +2024,16 @@ QVariantMap Backend::terminalTarget(const QString &id) const
     return result;
 }
 
+void Backend::requestWindowPreviewPermission()
+{
+#ifdef Q_OS_MACOS
+    if (!macRequestCaptureAccess())
+        setMessage(tr("Allow RelayGrid in System Settings → Privacy & Security → Screen Recording."));
+    else
+        setMessage(tr("Screen Recording is available. Reopen RelayGrid if macOS requests it."));
+#endif
+}
+
 void Backend::focusTerminal(const QString &id, const QString &address)
 {
     const auto current = agent(id);
@@ -1982,6 +2048,13 @@ void Backend::focusTerminal(const QString &id, const QString &address)
     m_focus.setFuture(QtConcurrent::run([current, address] {
         if (!isSameProcess(current))
             return tr("The agent has exited.");
+#ifdef Q_OS_MACOS
+        const auto client = terminalWindow(current, macDesktopWindows());
+        if (client.isEmpty() || (!address.isEmpty() && client.value("address") != address))
+            return tr("Use the original terminal. RelayGrid could not verify a unique macOS window.");
+        // The watcher activates AppKit on the GUI thread.
+        return QString::number(client.value("pid").toInt());
+#else
         const auto windows = command("hyprctl", {"-j", "clients"}, 900);
         if (!windows.ok)
             return tr("Use the original terminal window. RelayGrid could not query the desktop.");
@@ -2015,6 +2088,7 @@ void Backend::focusTerminal(const QString &id, const QString &address)
         if (hasPreview)
             return tr("The preview window changed. Click its refreshed preview to focus it.");
         return tr("No unique window was found for this agent. Use the original terminal.");
+#endif
     }));
 }
 
@@ -2029,29 +2103,59 @@ void Backend::openPane(const QString &id)
         return;
     }
     run([pane, current] {
+        const bool herdr = current.value("transport") == "herdr";
+        const QString program = herdr ? "herdr" : "tmux";
+        QStringList arguments;
+        const auto environment = herdr ? herdrEnvironment(current) : QProcessEnvironment();
+        if (herdr) {
+            arguments = {"agent", "attach", pane};
+        } else {
+            const auto session = tmuxCommand(current, {"display-message", "-p", "-t", pane, "#{session_id} #{window_id}"});
+            const auto ids = session.output.trimmed().split(' ');
+            if (!session.ok || ids.size() != 2 || !ids[0].startsWith('$') || !ids[1].startsWith('@')
+                    || !tmuxCommand(current, {"select-window", "-t", ids[0] + ":" + ids[1]}).ok
+                    || !tmuxCommand(current, {"select-pane", "-t", pane}).ok)
+                return failure(tr("The tmux pane is no longer available."));
+            arguments = tmuxArgs(current.value("socket").toString(), {"attach-session", "-t", ids[0]});
+        }
+#ifdef Q_OS_MACOS
+        const auto executable = QStandardPaths::findExecutable(program);
+        if (executable.isEmpty())
+            return failure(tr("The terminal multiplexer is no longer available."));
+        const auto quote = [](QString value) {
+            return "'" + value.replace("'", "'\\''") + "'";
+        };
+        QTemporaryFile launcher(QDir::tempPath() + "/RelayGrid-XXXXXX.command");
+        if (!launcher.open() || !launcher.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner))
+            return failure(tr("Could not prepare a Terminal launcher."));
+        QString script = "#!/bin/sh\n/bin/rm -f \"$0\"\n";
+        for (const auto &name : {"HERDR_SOCKET_PATH", "HERDR_SESSION"}) {
+            if (environment.contains(name))
+                script += QString("export %1=%2\n").arg(name, quote(environment.value(name)));
+        }
+        script += "exec " + quote(executable);
+        for (const auto &argument : arguments)
+            script += " " + quote(argument);
+        script += '\n';
+        const auto data = script.toUtf8();
+        if (launcher.write(data) != data.size() || !launcher.flush())
+            return failure(tr("Could not write the Terminal launcher."));
+        launcher.close();
+        const bool opened = command("/usr/bin/open", {"-b", "com.apple.Terminal", launcher.fileName()}).ok;
+        launcher.setAutoRemove(!opened);
+#else
         const auto xdgTerminal = QStandardPaths::findExecutable("xdg-terminal-exec");
         const auto terminal = xdgTerminal.isEmpty()
             ? QStandardPaths::findExecutable("x-terminal-emulator") : xdgTerminal;
         if (terminal.isEmpty())
             return failure(tr("No system terminal launcher was found."));
-        const QString terminalOption = xdgTerminal.isEmpty() ? "-e" : "--";
-        if (current.value("transport") == "herdr") {
-            QProcess process;
-            process.setProgram(terminal);
-            process.setArguments({terminalOption, "herdr", "agent", "attach", pane});
-            process.setProcessEnvironment(herdrEnvironment(current));
-            return failure(process.startDetached() ? tr("Opened the agent in your terminal.")
-                                                   : tr("Could not open the system terminal."));
-        }
-        const auto session = tmuxCommand(current, {"display-message", "-p", "-t", pane, "#{session_id} #{window_id}"});
-        const auto ids = session.output.trimmed().split(' ');
-        if (!session.ok || ids.size() != 2 || !ids[0].startsWith('$') || !ids[1].startsWith('@')
-                || !tmuxCommand(current, {"select-window", "-t", ids[0] + ":" + ids[1]}).ok
-                || !tmuxCommand(current, {"select-pane", "-t", pane}).ok)
-            return failure(tr("The tmux pane is no longer available."));
-        const bool opened = QProcess::startDetached(
-            terminal, QStringList{terminalOption, "tmux"} +
-                tmuxArgs(current.value("socket").toString(), {"attach-session", "-t", ids[0]}));
+        QProcess process;
+        process.setProgram(terminal);
+        process.setArguments(QStringList{xdgTerminal.isEmpty() ? "-e" : "--", program} + arguments);
+        if (!environment.isEmpty())
+            process.setProcessEnvironment(environment);
+        const bool opened = process.startDetached();
+#endif
         return failure(opened ? tr("Opened the agent in your terminal.")
                               : tr("Could not open the system terminal."));
     });
@@ -2063,7 +2167,7 @@ void Backend::launchPrivate(const QString &directory, const QString &title)
         return;
     const auto codex = agentExecutable("codex");
     const auto dir = QDir::cleanPath(directory.isEmpty() ? QDir::homePath() : directory);
-    const auto runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    const auto runtime = privateRuntimeDirectory();
     if (codex.isEmpty() || !QDir::isAbsolutePath(runtime)) {
         setMessage(tr("Private mode requires Codex and a user runtime directory."));
         return;

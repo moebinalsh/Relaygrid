@@ -6,7 +6,7 @@ Created by **Moe Bin**.
 
 [See the full screenshot tour](docs/SCREENSHOTS.md)
 
-RelayGrid is a native Qt Quick desktop tool for seeing local coding agents and handing context from one session to another. It scans your Linux processes for known agent CLIs, including Codex, Claude Code, OpenCode, Gemini CLI, Copilot CLI, Pi, Cursor Agent, Aider, Amp, Goose, Qwen Code, and Kiro CLI. The live indicator means the process exists.
+RelayGrid is a native Qt Quick desktop tool for seeing local coding agents and handing context from one session to another. It scans your local processes for known agent CLIs, including Codex, Claude Code, OpenCode, Gemini CLI, Copilot CLI, Pi, Cursor Agent, Aider, Amp, Goose, Qwen Code, and Kiro CLI. The live indicator means the process exists.
 
 ## Install on Linux
 
@@ -16,7 +16,7 @@ From an authorized checkout of the repository, open a regular terminal in the Re
 bin/setup
 ```
 
-The installer uses the active Omarchy accent when available, detects your package manager, and asks which optional tools to install. You can select both Codex and Claude Code, reuse your existing agents, or skip agent installation. Setup shows the package plan before requesting sudo and installs RelayGrid in `~/.local/bin` with a desktop launcher. Freshly installed agents need their own provider sign-in.
+The interactive installer uses RelayGrid’s default amber and violet palette and animates the app icon and wordmark inside a compact frame that adapts to the terminal width. The frame includes the creator, version, and a short description. It detects your package manager and asks which optional tools to install. Use `bin/setup --color` to preview the colorful header when `NO_COLOR` is set. You can select both Codex and Claude Code, reuse your existing agents, or skip agent installation. Setup shows the package plan before requesting sudo and installs RelayGrid in `~/.local/bin` with a desktop launcher. Freshly installed agents need their own provider sign-in.
 
 | Target | Setup path |
 | --- | --- |
@@ -126,11 +126,13 @@ Use `relaygrid --demo` to explore with sample sessions. Click **Run demo worker*
 
 Press **F6** or **Alt+M** to open Find and search sessions by title, provider, or project. Find also lists app actions. Use the arrow keys and Enter to open the result. **Alt+Left/Up** and **Alt+Right/Down** move to the previous or next live agent. **Ctrl+Tab** and **Ctrl+Shift+Tab** also work. **Ctrl+1–9** opens the corresponding slot in the top strip. **Ctrl+backtick** toggles back to the previously selected live agent. Use **Alt+W** to inspect workers separately.
 
+Press **Alt+Shift+T** to focus **Filters** in Graph or Terminals. Use **Tab** and **Shift+Tab** to reach the approval queue when it is present, **Bulk Action** and **Layout** in Terminals. **Newest First** is inside **Filters**. Press **Enter** or **Space** to activate a control and **Esc** to close its menu. **Ctrl+Shift+B** opens Bulk Action directly. **Alt+Shift+A** reviews the selected session’s approval or opens the queue. Press **F1** for Controls and Guide, and **Ctrl+F** inside Help to search the active tab.
+
 The interface uses a graphite palette with amber focus accents and pixel-art branding. The embedded terminal keeps the Omarchy ANSI palette, and graph motion follows Hyprland’s animation setting.
 
 ## Terminal wall
 
-Use **Terminals** or **Alt+T** to switch between the graph and the terminal wall. It shows independently refreshed tmux and Herdr output in separate tiles. Click a tile to attach input, or use the normal session shortcuts and **Ctrl+Shift+T**. Only the selected tile attaches an interactive client. The others keep updating from pane snapshots. Use the arrow in a tile header to jump back to its node on the graph, and choose **Compact** to fit more terminals on screen.
+Use **Terminals** or **Alt+T** to switch between the graph and the terminal wall. It shows independently refreshed tmux and Herdr output in separate tiles. Click a tile to attach input, or use the normal session shortcuts and **Ctrl+Shift+T**. Only the selected tile attaches an interactive client. The others keep updating from pane snapshots. Use the arrow in a tile header to jump back to its node on the graph, and use **Layout** to choose **Compact**, **Comfortable**, or **Spacious** tiles.
 
 For a regular Wayland terminal, RelayGrid can display a read-only window preview when it can uniquely match the agent to a terminal on Hyprland and capture that window with `grim`. Click the preview or choose **Open ↗** to focus the original window and type there. **Ctrl+Shift+T** also opens the selected terminal. Interactive input inside RelayGrid is available for tmux and Herdr panes because their hosts provide attachable terminal sessions. If the visible pane is blank, the wall tries recent terminal history. In demo mode, the wall displays sample panes.
 
@@ -157,7 +159,7 @@ Use **Pop out** to open a multiplexer session in your system terminal, or **Focu
 ## Connect and share context
 
 1. Drag agent cards to move them or drag the grid to pan. Use the **− / +** buttons, wheel, or trackpad pinch to zoom. Click the percentage to fit the graph. **Arrange** groups agents by project. **By AI** groups by provider, including Codex, Claude Code, and OpenCode. Both keep workers next to their parents. The graph fits the saved arrangement after the startup viewport has been sized. **Undo** restores the last layout.
-2. Click the source card’s right-hand port and then click the destination card. The **Context** tab opens with the new link under **Incoming links**.
+2. Drag from the source card’s **+** to the destination card’s input dot. With the keyboard, select the source, press **Alt+L**, then select the destination with an agent shortcut. The **Context** tab opens with the new link under **Incoming links**.
 3. Select a link to pull recent terminal output from a tmux or Herdr source. For other terminals, paste the excerpt you want to share into the editor.
 4. Review the draft. **Paste into agent** puts it into the linked destination’s tmux or Herdr input as one line. Open that terminal and press Enter when ready. **Copy context** works with any destination.
 
@@ -173,6 +175,13 @@ Select a Codex session and press **Alt+D** to draft a request for a worker. Clic
 | --- | --- |
 | Alt+M or Ctrl+Shift+P | Search sessions and commands |
 | Alt+T | Toggle the terminal wall and graph |
+| Alt+Shift+T | Focus the view toolbar at Filters |
+| Tab / Shift+Tab | Move through the toolbar or open menu |
+| Enter / Space | Activate the focused toolbar control |
+| Ctrl+Shift+B | Open Bulk Action |
+| Alt+Shift+A | Review the selected approval, or open the queue |
+| F1 | Open Controls and Guide |
+| Ctrl+F | Search the active Help tab |
 | Alt+I | Track a running process by PID |
 | F6 / Alt+M | Find sessions and actions |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous agent |
@@ -188,7 +197,7 @@ Select a Codex session and press **Alt+D** to draft a request for a worker. Clic
 | Alt+D | Draft a Codex delegation |
 | Ctrl++ / Ctrl+− | Zoom in / out |
 | Ctrl+0 or Alt+F | Fit the graph |
-| Alt+R | Arrange by project |
+| Alt+R | Cycle Graph arrangements |
 | Alt+G | Arrange by AI type |
 | Alt+Shift+R | Undo arrangement |
 | Esc | Cancel a pending link |

@@ -43,7 +43,19 @@ ApplicationWindow {
         { id: "ember", name: qsTr("Ember"), effect: "ember",
           accent: "#ff9266", ink: "#fff0e8", muted: "#d2aba0", line: "#643d42",
           panel: "#291c22", workspace: "#180f15", surface: "#42292e", selection: "#4a2a27",
-          cyan: "#f3a3bf", terminal: "#1a1218", worker: "#efa9cf", live: "#bed6a1" }
+          cyan: "#f3a3bf", terminal: "#1a1218", worker: "#efa9cf", live: "#bed6a1" },
+        { id: "circuit-board", name: qsTr("Circuit Board"), effect: "blueprint", cardStyle: "circuit", graphLayout: "clean",
+          accent: "#83ebaa", ink: "#ebf9ed", muted: "#a2bdb0", line: "#335649",
+          panel: "#152922", workspace: "#091813", surface: "#1c3a30", selection: "#254438",
+          cyan: "#7ee8e8", terminal: "#0c1d17", worker: "#a2b8ff", live: "#a8e9ad" },
+        { id: "arcade", name: qsTr("Arcade"), effect: "arcade", cardStyle: "arcade", graphLayout: "map", terminalDensity: "compact",
+          accent: "#f999e6", ink: "#fff0fd", muted: "#c3a5c9", line: "#5e4076",
+          panel: "#241a36", workspace: "#110d20", surface: "#392750", selection: "#4a2c58",
+          cyan: "#9aeaff", terminal: "#180f29", worker: "#f6be85", live: "#94e3b8" },
+        { id: "field-notes", name: qsTr("Field Notes"), effect: "field-notes", cardStyle: "notes", graphLayout: "list", terminalDensity: "spacious",
+          accent: "#e6bd86", ink: "#fbefe0", muted: "#c9b7a9", line: "#655348",
+          panel: "#302922", workspace: "#1e1a17", surface: "#3b332c", selection: "#49372d",
+          cyan: "#a9d5d4", terminal: "#211c19", worker: "#d7b4de", live: "#b7dba9" }
     ]
     readonly property var activeTheme: themes.find(theme => theme.id === preferences.themeId) || themes[0]
     readonly property color accent: activeTheme.accent
@@ -56,12 +68,43 @@ ApplicationWindow {
     readonly property color selection: activeTheme.selection
     readonly property color cyan: activeTheme.cyan
     readonly property color terminalBackground: activeTheme.terminal
+    readonly property bool macOS: Qt.platform.os === "osx"
     readonly property int radius: 0
+    property alias cardAppearance: preferences.cardAppearance
+    property alias terminalDensity: preferences.terminalDensity
+    property var pendingDefaultGraphLayout: null
+    readonly property string cardStyle: cardAppearance === "theme" ? (activeTheme.cardStyle || "") : cardAppearance
+    readonly property var cardAppearances: [
+        { id: "theme", name: qsTr("Theme default") },
+        { id: "", name: qsTr("Classic") },
+        { id: "circuit", name: qsTr("Circuit") },
+        { id: "arcade", name: qsTr("Arcade") },
+        { id: "notes", name: qsTr("Field Notes") }
+    ]
+    readonly property var terminalDensities: [
+        { id: "comfortable", name: qsTr("Comfortable"), minWidth: 475, minHeight: 256 },
+        { id: "compact", name: qsTr("Compact"), minWidth: 342, minHeight: 243 },
+        { id: "spacious", name: qsTr("Spacious"), minWidth: 620, minHeight: 320 }
+    ]
+    readonly property var appearanceProfiles: {
+        try {
+            const saved = JSON.parse(preferences.appearanceProfiles)
+            return [saved[0] || null, saved[1] || null, saved[2] || null]
+        } catch (_) {
+            return [null, null, null]
+        }
+    }
+    readonly property var terminalTileSize: terminalDensities.find(item => item.id === terminalDensity) || terminalDensities[0]
+    readonly property int cardRadius: cardStyle === "arcade" ? 7 : cardStyle === "notes" ? 3 : 0
     readonly property string mono: "monospace"
     property int workspaceMode: 0
     property string actionNode: ""
     property string selected: backend.demo ? "demo-b" : ""
     property string connectFrom: ""
+    property string linkDragFrom: ""
+    property string linkDropTarget: ""
+    property point linkPointer: Qt.point(0, 0)
+    readonly property string previewLinkFrom: linkDragFrom || connectFrom
     property string contextFrom: backend.demo ? "demo-a" : ""
     property var positions: ({})
     property var nodeIndex: ({})
@@ -141,7 +184,8 @@ ApplicationWindow {
     }
 
     readonly property var visibleSessions: runningOnly ? liveAgents.filter(node =>
-        node.activityState === "working" || node.activityState === "cpu-active") : liveAgents
+        node.activityState === "working" || node.activityState === "cpu-active"
+        || (approvalsFirst && !!node.approval)) : liveAgents
     readonly property var graphAgents: {
         const sessions = new Set(visibleSessions.map(node => node.id))
         return backend.agents.filter(node => {
@@ -178,7 +222,10 @@ ApplicationWindow {
         return qsTr("%1m").arg(minutes)
     }
 
-    readonly property bool modalOpen: wall.activeWorkerRoster?.visible === true || themePicker.visible || paletteDialog.visible || renameDialog.visible
+    readonly property bool toolbarFocused: focusWithin(sessionTabs)
+        || (workspaceMode === 0 ? focusWithin(boardTools) : wall.toolbarFocused)
+    readonly property bool modalOpen: wall.activeWorkerRoster?.visible === true || wall.viewMenuOpen
+                                      || graphFilters.menuOpen || themePicker.visible || paletteDialog.visible || renameDialog.visible
                                       || closeDialog.visible || launchDialog.visible || delegateDialog.visible
                                       || controlsDialog.visible || bulkDialog.visible || approvalQueue.visible || approvalReview.visible || cardMenu.visible || trackDialog.visible || privateDialog.visible
     property var standaloneFrame
@@ -187,10 +234,47 @@ ApplicationWindow {
     property var pendingContext: null
     property string recentAgent: ""
 
+    function focusWithin(area) {
+        for (let item = activeFocusItem; item; item = item.parent) {
+            if (item === area)
+                return true
+        }
+        return false
+    }
+
+    function focusViewControls() {
+        if (workspaceMode === 1)
+            wall.focusFilters()
+        else if (graphFilters.visible)
+            graphFilters.forceActiveFocus(Qt.ShortcutFocusReason)
+    }
+
+    function openViewFilters() {
+        if (workspaceMode === 1)
+            wall.openFilters()
+        else if (graphFilters.visible)
+            graphFilters.openMenu()
+    }
+
+    function toggleViewNewest() {
+        if (workspaceMode === 1)
+            wall.toggleNewest()
+        else
+            toggleGraphNewest()
+    }
+
+    function reviewSelectedApproval() {
+        if (agent(selected)?.approval)
+            reviewApproval(selected)
+        else if (pendingApprovals.length)
+            openApprovalQueue()
+    }
+
     function setWorkspace(mode) {
         if (mode === workspaceMode)
             return
         if (mode === 1) {
+            cancelDraggedLink()
             detachTerminal()
         }
         workspaceMode = mode
@@ -344,9 +428,68 @@ ApplicationWindow {
         return Qt.point(p.x + (outgoing ? 222 : 0), p.y + 55)
     }
 
-    function point(id) {
+    function trackLinkPointer(position) {
+        linkPointer = position
+        let best = ""
+        let distance = 17 * 17
+        if (position.x < 0 || position.x > board.width || position.y < 0 || position.y > board.height) {
+            linkDropTarget = ""
+            return
+        }
+        for (const node of graphAgents) {
+            if (node.id === linkDragFrom || node.privateSession)
+                continue
+            const point = port(node.id, false)
+            const dx = position.x - (point.x * zoom + panX)
+            const dy = position.y - (point.y * zoom + panY)
+            const squared = dx * dx + dy * dy
+            if (squared < distance) {
+                distance = squared
+                best = node.id
+            }
+        }
+        linkDropTarget = best
+    }
+
+    function cancelDraggedLink() {
+        linkDragFrom = ""
+        linkDropTarget = ""
+    }
+
+    function connectPorts(source, target) {
+        const from = agent(source)
+        const to = agent(target)
+        if (!from || !to || source === target || from.privateSession || to.privateSession)
+            return
+        connectFrom = source
+        selectAgent(target)
+    }
+
+    function basePoint(id) {
         const node = agent(id)
         return positions[id] || (node ? Qt.point(node.x, node.y) : Qt.point(0, 0))
+    }
+
+    readonly property var approvalPositions: {
+        const result = ({})
+        if (!approvalsFirst || !pendingApprovals.length)
+            return result
+        const pinned = new Set(pendingApprovals.map(node => node.id))
+        const others = graphAgents.filter(node => !pinned.has(node.id))
+        const anchor = others.length ? others : pendingApprovals
+        const left = Math.min(...anchor.map(node => basePoint(node.id).x))
+        const top = Math.min(...anchor.map(node => basePoint(node.id).y))
+        const columns = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(graphAgents.length))))
+        const rows = Math.ceil(pendingApprovals.length / columns)
+        pendingApprovals.forEach((node, index) => {
+            result[node.id] = Qt.point(left + index % columns * 277,
+                top - (rows - Math.floor(index / columns)) * 144 - 20)
+        })
+        return result
+    }
+
+    function point(id) {
+        return approvalPositions[id] || basePoint(id)
     }
 
     function finishDrag(id, x, y) {
@@ -467,6 +610,9 @@ ApplicationWindow {
     readonly property bool timestampsRequired: workspaceMode === 0 ? graphNewestFirst : terminalNewestFirst
     readonly property bool showCreatedTimes: timestampsRequired || preferences.showCreatedTimes
     property alias runningOnly: preferences.runningOnly
+    property alias approvalsFirst: preferences.approvalsFirst
+    readonly property string pinnedApprovalIds: approvalsFirst ? pendingApprovals.map(node => node.id).join("|") : ""
+    onPinnedApprovalIdsChanged: Qt.callLater(app.refreshGraphFilters)
     property alias hideDoneWorkers: preferences.hideDoneWorkers
     onRunningOnlyChanged: Qt.callLater(app.refreshGraphFilters)
     onHideDoneWorkersChanged: Qt.callLater(app.refreshGraphFilters)
@@ -480,6 +626,9 @@ ApplicationWindow {
     function clearSessionFilters() {
         runningOnly = false
         hideDoneWorkers = false
+        approvalsFirst = false
+        if (timestampsRequired)
+            toggleViewNewest()
     }
 
     property alias terminalNewestFirst: preferences.terminalNewestFirst
@@ -506,16 +655,21 @@ ApplicationWindow {
         category: "Interface"
         property bool shortcutHints: true
         property string themeId: "relaygrid"
+        property string cardAppearance: "theme"
+        property string terminalDensity: "comfortable"
+        property string appearanceProfiles: "[]"
         property bool backgroundMotion: true
         property bool showCreatedTimes: false
         property bool terminalNewestFirst: false
         property bool runningOnly: false
         property bool hideDoneWorkers: false
+        property bool approvalsFirst: false
         property bool cleanRouting: false
     }
 
     function paletteEntries(query) {
         const commands = [
+            { name: qsTr("Enable window previews"), hint: "", run: () => backend.requestWindowPreviewPermission(), enabled: app.macOS && !backend.demo },
             { name: qsTr("Change theme"), hint: "", run: () => themePicker.open(), enabled: true },
             { name: qsTr("Show terminal wall"), hint: "Alt+2", run: () => setWorkspace(1), enabled: true },
             { name: qsTr("Show session graph"), hint: "Alt+1", run: () => setWorkspace(0), enabled: true },
@@ -527,7 +681,14 @@ ApplicationWindow {
             { name: qsTr("Edit agent title"), hint: "Alt+E", run: () => showRename(selected), enabled: !!selected },
             { name: qsTr("Close agent"), hint: "Ctrl+Shift+W", run: () => confirmClose(selected), enabled: canClose(agent(selected)) },
             { name: qsTr("Fit the graph"), hint: "Alt+F", run: frameGraph, enabled: true },
-            { name: qsTr("Bulk actions"), hint: "Ctrl+Shift+B", run: () => bulkDialog.open(), enabled: backend.agents.length > 0 },
+            { name: qsTr("Focus view controls"), hint: "Alt+Shift+T", run: focusViewControls, enabled: workspaceMode === 1 || !previewLinkFrom },
+            { name: qsTr("Filters"), hint: "", run: openViewFilters, enabled: workspaceMode === 1 || !previewLinkFrom },
+            { name: qsTr("Toggle Newest First"), hint: "", run: toggleViewNewest,
+              enabled: backend.agents.length > 0 },
+            { name: qsTr("Terminal Layout"), hint: "", run: () => { setWorkspace(1); Qt.callLater(wall.openLayoutMenu) }, enabled: true },
+            { name: qsTr("Review pending approval"), hint: "Alt+Shift+A", run: reviewSelectedApproval, enabled: pendingApprovals.length > 0 },
+            { name: qsTr("Pending approvals queue"), hint: "", run: openApprovalQueue, enabled: pendingApprovals.length > 0 },
+            { name: qsTr("Bulk Action"), hint: "Ctrl+Shift+B", run: openBulkAction, enabled: backend.agents.length > 0 || backend.hiddenWorkerCount > 0 },
             { name: qsTr("Clean Arrange"), hint: "", run: () => cleanArrange(), enabled: backend.agents.length > 0 },
             { name: qsTr("Cycle graph layout"), hint: "Alt+R", run: () => arrangeGraph(false), enabled: backend.agents.length > 0 },
             { name: qsTr("Reset graph layout"), hint: "", run: resetGraphLayout, enabled: backend.agents.length > 0 },
@@ -656,22 +817,103 @@ ApplicationWindow {
         if (graphNewestFirst)
             toggleGraphNewest()
         backend.undoArrange()
+        arrangementIndex = -1
         preferences.cleanRouting = previousCleanRouting
         frameGraph()
     }
 
-    function arrangeGraph(byProvider) {
+    function arrangeGraph(byProvider, layout) {
         if (graphNewestFirst)
             toggleGraphNewest()
         previousCleanRouting = preferences.cleanRouting
         preferences.cleanRouting = false
         if (byProvider) {
+            arrangementIndex = -2
             backend.arrange(true)
         } else {
-            arrangementIndex = (arrangementIndex + 1) % arrangements.length
+            arrangementIndex = layout ? arrangements.findIndex(item => item.id === layout)
+                                      : (Math.max(-1, arrangementIndex) + 1) % arrangements.length
             backend.arrange(false, arrangements[arrangementIndex].id)
         }
         frameGraph()
+    }
+
+    function applyGraphArrangement(layout) {
+        if (layout === "clean")
+            cleanArrange()
+        else if (layout)
+            arrangeGraph(layout === "provider", layout)
+        else
+            resetGraphLayout()
+        fitOnResize = true
+    }
+
+    function resetThemeLayout() {
+        cardAppearance = "theme"
+        terminalDensity = activeTheme.terminalDensity || "comfortable"
+        const layout = activeTheme.graphLayout || ""
+        if (backend.agents.length) {
+            pendingDefaultGraphLayout = null
+            applyGraphArrangement(layout)
+        } else {
+            pendingDefaultGraphLayout = layout
+        }
+    }
+
+    function applyPendingDefaultLayout() {
+        if (pendingDefaultGraphLayout === null || !backend.agents.length)
+            return
+        const layout = pendingDefaultGraphLayout
+        pendingDefaultGraphLayout = null
+        applyGraphArrangement(layout)
+    }
+
+    function selectTheme(id) {
+        preferences.themeId = id
+        resetThemeLayout()
+    }
+
+    function saveAppearanceProfile(slot, name) {
+        const updated = appearanceProfiles.slice()
+        updated[slot] = {
+            name: name.trim() || qsTr("Profile %1").arg(slot + 1),
+            themeId: activeTheme.id,
+            cardAppearance: cardAppearance,
+            terminalDensity: terminalTileSize.id,
+            backgroundMotion: preferences.backgroundMotion,
+            cleanRouting: preferences.cleanRouting,
+            arrangementIndex: arrangementIndex,
+            positions: backend.graphLayoutSnapshot()
+        }
+        preferences.appearanceProfiles = JSON.stringify(updated)
+    }
+
+    function loadAppearanceProfile(slot) {
+        const profile = appearanceProfiles[slot]
+        if (!profile || !themes.some(theme => theme.id === profile.themeId))
+            return
+        pendingDefaultGraphLayout = null
+        if (graphNewestFirst)
+            toggleGraphNewest()
+        previousCleanRouting = preferences.cleanRouting
+        preferences.themeId = profile.themeId
+        cardAppearance = cardAppearances.some(style => style.id === profile.cardAppearance)
+            ? profile.cardAppearance : "theme"
+        terminalDensity = terminalDensities.some(size => size.id === profile.terminalDensity)
+            ? profile.terminalDensity : "comfortable"
+        preferences.backgroundMotion = profile.backgroundMotion !== false
+        preferences.cleanRouting = profile.cleanRouting === true
+        arrangementIndex = profile.arrangementIndex >= -2 && profile.arrangementIndex < arrangements.length
+            ? profile.arrangementIndex : -1
+        backend.restoreGraphLayout(profile.positions || ({}))
+        fitOnResize = true
+        frameGraph()
+    }
+
+    function removeAppearanceProfile(slot) {
+        const updated = appearanceProfiles.slice()
+        updated[slot] = null
+        preferences.appearanceProfiles = JSON.stringify(updated)
     }
 
     function resetGraphLayout() {
@@ -692,7 +934,7 @@ ApplicationWindow {
     }
 
     NumberAnimation on signalPhase {
-        running: board.visible && app.working && !app.reduceMotion
+        running: board.visible && (app.working || !!app.previewLinkFrom) && !app.reduceMotion
         loops: Animation.Infinite
         from: 0
         to: 1
@@ -1045,7 +1287,15 @@ ApplicationWindow {
         onActivated: launchDialog.open()
     }
     Shortcut { sequence: "F"; enabled: !app.modalOpen && board.activeFocus; onActivated: frameGraph() }
-    Shortcut { sequence: "Escape"; enabled: !!connectFrom && !app.modalOpen; onActivated: { connectFrom = ""; board.forceActiveFocus() } }
+    Shortcut {
+        sequence: "Escape"
+        enabled: !!previewLinkFrom && !app.modalOpen
+        onActivated: {
+            connectFrom = ""
+            cancelDraggedLink()
+            board.forceActiveFocus()
+        }
+    }
     Shortcut { sequence: "F1"; enabled: !app.modalOpen; onActivated: controlsDialog.open() }
     Shortcut {
         sequence: "Ctrl+Shift+T"
@@ -1054,12 +1304,22 @@ ApplicationWindow {
     }
     Shortcut {
         sequences: ["Return", "Enter"]
-        enabled: !!app.selected && !app.agent(app.selected)?.kind && !app.modalOpen
+        enabled: !!app.selected && !app.agent(app.selected)?.kind && !app.modalOpen && !app.toolbarFocused
                  && (app.workspaceMode === 1 ? !wall.inputActive : app.view === 0 && !(terminal.connected && terminal.activeFocus))
         onActivated: app.openSelected()
     }
 
-    Shortcut { sequence: "Ctrl+Shift+B"; enabled: !app.modalOpen; onActivated: bulkDialog.open() }
+    Shortcut {
+        sequence: "Alt+Shift+T"
+        enabled: !app.modalOpen && (app.workspaceMode === 1 || !app.previewLinkFrom)
+        onActivated: app.focusViewControls()
+    }
+    Shortcut {
+        sequence: "Alt+Shift+A"
+        enabled: !app.modalOpen && app.pendingApprovals.length > 0
+        onActivated: app.reviewSelectedApproval()
+    }
+    Shortcut { sequence: "Ctrl+Shift+B"; enabled: !app.modalOpen; onActivated: openBulkAction() }
     Shortcut { sequence: "Ctrl+Shift+P"; enabled: !app.modalOpen; onActivated: paletteDialog.open() }
     Shortcut { sequence: "Alt+M"; enabled: !app.modalOpen; onActivated: paletteDialog.open() }
     Shortcut { sequence: "F2"; enabled: !!selected && !terminal.activeFocus && !app.modalOpen; onActivated: showRename(selected) }
@@ -1084,8 +1344,8 @@ ApplicationWindow {
     Shortcut { sequence: "Alt+2"; enabled: !app.modalOpen; onActivated: setWorkspace(1) }
     Shortcut { sequences: ["Alt+Right", "Alt+Down", "Alt+J"]; enabled: !app.modalOpen; onActivated: cycleAgent(1) }
     Shortcut { sequences: ["Alt+Left", "Alt+Up", "Alt+K"]; enabled: !app.modalOpen; onActivated: cycleAgent(-1) }
-    Shortcut { sequence: "Ctrl+Tab"; enabled: !app.modalOpen; onActivated: cycleAgent(1) }
-    Shortcut { sequences: ["Ctrl+Shift+Tab", "Ctrl+Backtab"]; enabled: !app.modalOpen; onActivated: cycleAgent(-1) }
+    Shortcut { sequence: app.macOS ? "Meta+Tab" : "Ctrl+Tab"; enabled: !app.modalOpen; onActivated: cycleAgent(1) }
+    Shortcut { sequences: app.macOS ? ["Meta+Shift+Tab", "Meta+Backtab"] : ["Ctrl+Shift+Tab", "Ctrl+Backtab"]; enabled: !app.modalOpen; onActivated: cycleAgent(-1) }
     Shortcut { sequence: "F6"; enabled: !app.modalOpen; onActivated: paletteDialog.open() }
     Shortcut {
         sequence: "Ctrl+`"
@@ -1131,6 +1391,8 @@ ApplicationWindow {
     Connections {
         target: backend
         function onAgentsChanged() {
+            if (app.pendingDefaultGraphLayout !== null && backend.agents.length)
+                Qt.callLater(app.applyPendingDefaultLayout)
             const wasEmpty = graphNodes.count === 0
             app.syncGraphNodes()
             if (wasEmpty && graphNodes.count)
@@ -1149,6 +1411,8 @@ ApplicationWindow {
                 graphResize.start()
             if (!app.agent(app.connectFrom))
                 app.connectFrom = ""
+            if (app.linkDragFrom && !app.agent(app.linkDragFrom))
+                app.cancelDraggedLink()
             if (app.contextFrom && !app.agent(app.contextFrom)) {
                 app.contextFrom = ""
                 app.displayDraft("")
@@ -1201,7 +1465,10 @@ ApplicationWindow {
     onPanYChanged: cables.requestPaint()
     onZoomChanged: cables.requestPaint()
     onConnectFromChanged: cables.requestPaint()
-    onCursorChanged: if (connectFrom) cables.requestPaint()
+    onCursorChanged: if (connectFrom && !linkDragFrom) cables.requestPaint()
+    onLinkPointerChanged: if (linkDragFrom) cables.requestPaint()
+    onLinkDropTargetChanged: cables.requestPaint()
+    onPreviewLinkFromChanged: cables.requestPaint()
     onAccentChanged: cables.requestPaint()
     onLineChanged: cables.requestPaint()
 
@@ -1455,14 +1722,6 @@ ApplicationWindow {
                         shortcutHint: "F6"
                         onClicked: paletteDialog.open()
                     }
-                    Action {
-                        text: qsTr("BULK")
-                        Accessible.name: qsTr("Bulk actions")
-                        enabled: backend.agents.length > 0 || backend.hiddenWorkerCount > 0
-                        onClicked: bulkDialog.open()
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Bulk actions · Ctrl+Shift+B")
-                    }
                     Action { text: qsTr("Link"); visible: app.workspaceMode === 0; enabled: !!app.selected && !app.agent(app.selected)?.privateSession; onClicked: app.armLink() }
                     Action {
                         text: backend.demoWorkerRunning ? qsTr("Worker running…") : qsTr("Run demo worker")
@@ -1485,54 +1744,276 @@ ApplicationWindow {
                             objectName: "theme-picker"
                             x: themeButton.width - width
                             y: themeButton.height + 6
-                            width: 265
+                            width: 304
+                            property int page: 0
+                            property int profileSlot: 0
+                            readonly property var activeProfile: app.appearanceProfiles[profileSlot]
+
+                            function chooseProfileSlot(slot) {
+                                profileSlot = slot
+                                profileName.text = activeProfile?.name || qsTr("Profile %1").arg(slot + 1)
+                            }
                             contentItem: ColumnLayout {
-                                spacing: 4
-                                Repeater {
-                                    model: app.themes
-                                    ItemDelegate {
-                                        id: themeChoice
-                                        required property var modelData
-                                        objectName: "theme-choice-" + modelData.id
+                                spacing: 8
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    ViewButton {
+                                        objectName: "appearance-theme-tab"
+                                        shell: app
+                                        text: qsTr("Theme")
                                         Layout.fillWidth: true
-                                        implicitHeight: 48
-                                        highlighted: modelData.id === preferences.themeId
-                                        Accessible.name: modelData.name
-                                        onClicked: {
-                                            preferences.themeId = modelData.id
-                                            themePicker.close()
-                                        }
-                                        background: Rectangle {
-                                            color: themeChoice.highlighted ? app.selection
-                                                : themeChoice.hovered ? app.surface : app.panel
-                                            border.color: themeChoice.highlighted ? app.accent : "transparent"
-                                        }
-                                        contentItem: RowLayout {
-                                            spacing: 10
-                                            GraphBackdrop {
-                                                theme: themeChoice.modelData
-                                                Layout.preferredWidth: 54
-                                                Layout.preferredHeight: 27
-                                            }
-                                            Label {
-                                                text: themeChoice.modelData.name
+                                        toggle: true
+                                        selected: themePicker.page === 0
+                                        onClicked: themePicker.page = 0
+                                    }
+                                    ViewButton {
+                                        objectName: "appearance-layout-tab"
+                                        shell: app
+                                        text: qsTr("Layout")
+                                        Layout.fillWidth: true
+                                        toggle: true
+                                        selected: themePicker.page === 1
+                                        onClicked: themePicker.page = 1
+                                    }
+                                }
+
+                                ViewButton {
+                                    objectName: "appearance-profiles-tab"
+                                    shell: app
+                                    Layout.fillWidth: true
+                                    text: qsTr("Profiles · %1/3").arg(app.appearanceProfiles.filter(profile => !!profile).length)
+                                    toggle: true
+                                    selected: themePicker.page === 2
+                                    onClicked: {
+                                        themePicker.page = 2
+                                        themePicker.chooseProfileSlot(themePicker.profileSlot)
+                                    }
+                                }
+
+                                StackLayout {
+                                    currentIndex: themePicker.page
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: currentIndex === 0 ? themesPage.implicitHeight
+                                        : currentIndex === 1 ? layoutPage.implicitHeight : profilesPage.implicitHeight
+                                    ColumnLayout {
+                                        id: themesPage
+                                        spacing: 3
+                                        Repeater {
+                                            model: app.themes
+                                            ItemDelegate {
+                                                id: themeChoice
+                                                required property var modelData
+                                                objectName: "theme-choice-" + modelData.id
                                                 Layout.fillWidth: true
-                                                font.bold: themeChoice.highlighted
+                                                implicitHeight: 48
+                                                highlighted: modelData.id === preferences.themeId
+                                                Accessible.name: modelData.name
+                                                onClicked: {
+                                                    app.selectTheme(modelData.id)
+                                                    themePicker.close()
+                                                }
+                                                background: Rectangle {
+                                                    color: themeChoice.highlighted ? app.selection
+                                                        : themeChoice.hovered ? app.surface : app.panel
+                                                    border.color: themeChoice.highlighted ? app.accent : "transparent"
+                                                }
+                                                contentItem: RowLayout {
+                                                    spacing: 10
+                                                    GraphBackdrop {
+                                                        theme: themeChoice.modelData
+                                                        Layout.preferredWidth: 54
+                                                        Layout.preferredHeight: 27
+                                                    }
+                                                    Label {
+                                                        text: themeChoice.modelData.name
+                                                        Layout.fillWidth: true
+                                                        font.bold: themeChoice.highlighted
+                                                    }
+                                                    Rectangle {
+                                                        Layout.preferredWidth: 9
+                                                        Layout.preferredHeight: 9
+                                                        color: themeChoice.modelData.accent
+                                                    }
+                                                }
                                             }
-                                            Rectangle {
-                                                Layout.preferredWidth: 9
-                                                Layout.preferredHeight: 9
-                                                color: themeChoice.modelData.accent
+                                        }
+                                        Switch {
+                                            Layout.fillWidth: true
+                                            text: qsTr("Background motion")
+                                            font.family: app.mono
+                                            checked: preferences.backgroundMotion
+                                            onToggled: preferences.backgroundMotion = checked
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        id: layoutPage
+                                        spacing: 7
+
+                                        Label { text: qsTr("Card style"); font.bold: true; color: app.cyan }
+                                        GridLayout {
+                                            Layout.fillWidth: true
+                                            columns: 2
+                                            columnSpacing: 5
+                                            rowSpacing: 5
+                                            Repeater {
+                                                model: app.cardAppearances
+                                                ViewButton {
+                                                    id: appearanceChoice
+                                                    required property var modelData
+                                                    objectName: "appearance-card-" + (modelData.id || "classic")
+                                                    shell: app
+                                                    Layout.fillWidth: true
+                                                    text: modelData.name
+                                                    toggle: true
+                                                    selected: app.cardAppearance === modelData.id
+                                                    onClicked: app.cardAppearance = modelData.id
+                                                }
+                                            }
+                                        }
+
+                                        Label {
+                                            text: qsTr("Graph arrangement")
+                                            font.bold: true
+                                            color: app.cyan
+                                            Layout.topMargin: 5
+                                        }
+                                        GridLayout {
+                                            Layout.fillWidth: true
+                                            columns: 2
+                                            columnSpacing: 5
+                                            rowSpacing: 5
+                                            Repeater {
+                                                model: [
+                                                    { id: "clean", label: qsTr("Clean Arrange") },
+                                                    ...app.arrangements,
+                                                    { id: "provider", label: qsTr("By AI") }
+                                                ]
+                                                ViewButton {
+                                                    required property var modelData
+                                                    objectName: "appearance-graph-" + modelData.id
+                                                    shell: app
+                                                    Layout.fillWidth: true
+                                                    text: modelData.label
+                                                    enabled: backend.agents.length > 0
+                                                    selected: !app.graphNewestFirst && (modelData.id === "clean" ? app.cleanRouting
+                                                        : modelData.id === "provider" ? app.arrangementIndex === -2
+                                                        : app.arrangements[app.arrangementIndex]?.id === modelData.id)
+                                                    onClicked: app.applyGraphArrangement(modelData.id)
+                                                }
+                                            }
+                                        }
+
+                                        Label {
+                                            text: qsTr("Terminal tile size")
+                                            font.bold: true
+                                            color: app.cyan
+                                            Layout.topMargin: 5
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Repeater {
+                                                model: app.terminalDensities
+                                                ViewButton {
+                                                    required property var modelData
+                                                    objectName: "appearance-terminal-" + modelData.id
+                                                    shell: app
+                                                    text: modelData.name
+                                                    Layout.fillWidth: true
+                                                    toggle: true
+                                                    selected: app.terminalDensity === modelData.id
+                                                    onClicked: app.terminalDensity = modelData.id
+                                                }
+                                            }
+                                        }
+                                        ViewButton {
+                                            objectName: "appearance-reset-layout"
+                                            shell: app
+                                            Layout.fillWidth: true
+                                            Layout.topMargin: 4
+                                            text: qsTr("Reset to Theme Defaults")
+                                            onClicked: app.resetThemeLayout()
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        id: profilesPage
+                                        spacing: 8
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Repeater {
+                                                model: 3
+                                                ViewButton {
+                                                    required property int index
+                                                    shell: app
+                                                    Layout.fillWidth: true
+                                                    objectName: "appearance-profile-slot-" + (index + 1)
+                                                    text: app.appearanceProfiles[index]
+                                                        ? qsTr("Slot %1 ✓").arg(index + 1)
+                                                        : qsTr("Slot %1").arg(index + 1)
+                                                    ToolTip.visible: hovered && !!app.appearanceProfiles[index]
+                                                    ToolTip.text: app.appearanceProfiles[index]?.name || ""
+                                                    toggle: true
+                                                    selected: themePicker.profileSlot === index
+                                                    onClicked: themePicker.chooseProfileSlot(index)
+                                                }
+                                            }
+                                        }
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: themePicker.activeProfile
+                                                ? (app.themes.find(theme => theme.id === themePicker.activeProfile.themeId)?.name || "")
+                                                : qsTr("Empty slot")
+                                            color: app.muted
+                                        }
+                                        PanelField {
+                                            id: profileName
+                                            objectName: "appearance-profile-name"
+                                            Layout.fillWidth: true
+                                            Accessible.name: qsTr("Profile name")
+                                            placeholderText: qsTr("Profile name")
+                                            maximumLength: 32
+                                            onAccepted: app.saveAppearanceProfile(themePicker.profileSlot, text)
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            ViewButton {
+                                                objectName: "appearance-profile-load"
+                                                shell: app
+                                                Layout.fillWidth: true
+                                                text: qsTr("Load")
+                                                enabled: !!themePicker.activeProfile
+                                                onClicked: {
+                                                    app.loadAppearanceProfile(themePicker.profileSlot)
+                                                    themePicker.close()
+                                                }
+                                            }
+                                            ViewButton {
+                                                objectName: "appearance-profile-save"
+                                                shell: app
+                                                Layout.fillWidth: true
+                                                text: themePicker.activeProfile ? qsTr("Update") : qsTr("Save")
+                                                onClicked: app.saveAppearanceProfile(themePicker.profileSlot, profileName.text)
+                                            }
+                                            ViewButton {
+                                                objectName: "appearance-profile-remove"
+                                                shell: app
+                                                Layout.fillWidth: true
+                                                text: qsTr("Remove")
+                                                enabled: !!themePicker.activeProfile
+                                                onClicked: {
+                                                    app.removeAppearanceProfile(themePicker.profileSlot)
+                                                    themePicker.chooseProfileSlot(themePicker.profileSlot)
+                                                }
                                             }
                                         }
                                     }
-                                }
-                                Switch {
-                                    Layout.fillWidth: true
-                                    text: qsTr("Background motion")
-                                    font.family: app.mono
-                                    checked: preferences.backgroundMotion
-                                    onToggled: preferences.backgroundMotion = checked
                                 }
                             }
                         }
@@ -1576,36 +2057,12 @@ ApplicationWindow {
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: app.line }
         }
 
-        Rectangle {
+        SessionStrip {
+            id: sessionTabs
+            objectName: "session-strip"
             Layout.fillWidth: true
-            Layout.preferredHeight: 44
             visible: app.switchAgents.length > 0
-            color: app.workspace
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: app.line }
-            ListView {
-                id: sessionStrip
-                anchors.fill: parent
-                anchors.leftMargin: 15
-                anchors.rightMargin: 15
-                orientation: ListView.Horizontal
-                spacing: 6
-                clip: true
-                keyNavigationEnabled: false
-                model: app.switchAgents
-                currentIndex: app.switchAgents.findIndex(node => node.id === app.selected)
-                onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
-                delegate: Action {
-                    id: slot
-                    required property int index
-                    required property var modelData
-                    width: Math.max(105, Math.min(195, implicitWidth))
-                    height: 32
-                    y: 6
-                    text: (index < 9 ? (index + 1) + "  " : "") + (modelData.privateSession ? "◈ " : "") + app.titleFor(modelData)
-                    current: app.selected === modelData.id
-                    onClicked: app.jumpTo(modelData.id)
-                }
-            }
+            shell: app
         }
 
         TerminalWall {
@@ -1733,19 +2190,35 @@ ApplicationWindow {
                         }
                         ctx.setLineDash([])
                         ctx.globalAlpha = 1
-                        if (app.connectFrom && app.agent(app.connectFrom)) {
-                            const node = app.port(app.connectFrom, true)
-                            const x = (app.cursor.x - app.panX) / app.zoom
-                            const y = (app.cursor.y - app.panY) / app.zoom
-                            const out = node.x
-                            const bend = Math.max(45, Math.abs(x - out) * 0.4)
+                        if (app.previewLinkFrom && app.agent(app.previewLinkFrom)) {
+                            const start = app.port(app.previewLinkFrom, true)
+                            const pointer = app.linkDragFrom ? app.linkPointer : app.cursor
+                            const end = app.linkDropTarget ? app.port(app.linkDropTarget, false)
+                                : Qt.point((pointer.x - app.panX) / app.zoom, (pointer.y - app.panY) / app.zoom)
+                            const bend = Math.max(40, Math.abs(end.x - start.x) * 0.42)
+                            const tint = app.linkDropTarget ? app.liveColor : app.accent
                             ctx.beginPath()
-                            ctx.moveTo(out, node.y)
-                            ctx.bezierCurveTo(out + bend, node.y, x - bend, y, x, y)
-                            ctx.strokeStyle = app.accent
-                            ctx.lineWidth = 2
-                            ctx.setLineDash([5, 4])
+                            ctx.moveTo(start.x, start.y)
+                            ctx.bezierCurveTo(start.x + bend, start.y, end.x - bend, end.y, end.x, end.y)
+                            ctx.strokeStyle = tint
+                            ctx.globalAlpha = 0.19
+                            ctx.lineWidth = 8
                             ctx.stroke()
+                            ctx.globalAlpha = 1
+                            ctx.lineWidth = 2
+                            ctx.stroke()
+                            ctx.beginPath()
+                            ctx.moveTo(end.x - 9, end.y - 5)
+                            ctx.lineTo(end.x, end.y)
+                            ctx.lineTo(end.x - 9, end.y + 5)
+                            ctx.stroke()
+
+                            const t = app.reduceMotion ? 0.56 : app.signalPhase
+                            const q = 1 - t
+                            const x = q*q*q*start.x + 3*q*q*t*(start.x+bend) + 3*q*t*t*(end.x-bend) + t*t*t*end.x
+                            const y = (1 - t*t*(3 - 2*t))*start.y + t*t*(3 - 2*t)*end.y
+                            ctx.fillStyle = app.ink
+                            ctx.fillRect(x - 2, y - 2, 4, 4)
                         }
                     }
                     Connections {
@@ -1823,7 +2296,7 @@ ApplicationWindow {
                             readonly property string nodeId: nodeKey
                             readonly property int childCount: app.workersFor(nodeKey).length
                             readonly property bool selected: app.selected === nodeId
-                            readonly property bool linking: app.connectFrom === nodeId
+                            readonly property bool linking: app.previewLinkFrom === nodeId
                             readonly property bool worker: modelData.kind === "worker"
                             readonly property color nodeColor: modelData.privateSession ? app.privacyColor : worker ? app.workerColor : app.accent
                             readonly property var position: app.point(nodeId)
@@ -1849,7 +2322,7 @@ ApplicationWindow {
                             Behavior on entrySlide { enabled: !app.reduceMotion; NumberAnimation { duration: 245; easing.type: Easing.OutCubic } }
                             width: 222
                             height: 110
-                            radius: app.radius
+                            radius: app.cardRadius
                             color: modelData.privateSession ? app.privacyPanel
                                    : selected ? app.selection : mover.containsMouse ? app.surface : app.panel
                             border.color: selected || linking ? nodeColor : mover.containsMouse || worker ? Qt.alpha(nodeColor, 0.65) : app.line
@@ -1865,6 +2338,13 @@ ApplicationWindow {
                                 color: card.nodeColor
                                 opacity: card.selected || card.linking ? 0.9 : mover.containsMouse ? 0.64 : card.worker ? 0.38 : 0.23
                                 Behavior on opacity { enabled: !app.reduceMotion; NumberAnimation { duration: 145 } }
+                            }
+
+                            SessionCardStyle {
+                                anchors.fill: parent
+                                appearance: app.cardStyle
+                                ink: card.nodeColor
+                                rule: app.line
                             }
 
                             MouseArea {
@@ -1887,7 +2367,7 @@ ApplicationWindow {
                                     cardStart = Qt.point(card.x, card.y)
                                 }
                                 onPositionChanged: mouse => {
-                                    if (!(pressedButtons & Qt.LeftButton) || app.connectFrom) return
+                                    if (!(pressedButtons & Qt.LeftButton) || app.connectFrom || app.approvalPositions[card.nodeId]) return
                                     const point = mapToItem(board, mouse.x, mouse.y)
                                     const dx = point.x - mouseStart.x, dy = point.y - mouseStart.y
                                     if (!moved && Math.abs(dx) + Math.abs(dy) < 5) return
@@ -1908,7 +2388,8 @@ ApplicationWindow {
                                         return
                                     }
                                     if (!moved) {
-                                        app.selectAgent(card.nodeId)
+                                        if (!app.connectFrom)
+                                            app.selectAgent(card.nodeId)
                                         return
                                     }
                                     app.finishDrag(card.nodeId, card.x, card.y)
@@ -1916,7 +2397,7 @@ ApplicationWindow {
                             }
 
                             Column {
-                                x: 17
+                                x: app.cardStyle === "notes" ? 22 : 17
                                 y: 14
                                 spacing: 7
                                 width: card.width - 40
@@ -1950,7 +2431,7 @@ ApplicationWindow {
                                     Label {
                                         Layout.fillWidth: true
                                         text: app.titleFor(card.modelData)
-                                        font.pixelSize: 17
+                                        font.pixelSize: app.cardStyle === "arcade" ? 18 : 17
                                         font.bold: true
                                         elide: Text.ElideRight
                                     }
@@ -2009,37 +2490,103 @@ ApplicationWindow {
                             }
 
                             Rectangle {
-                                x: -4
-                                y: 51
-                                width: 8
-                                height: 8
-                                radius: 4
-                                color: card.linking ? app.panel : app.accent
-                                border.color: app.accent
+                                id: inputPort
+                                objectName: "link-input-" + card.nodeId
+                                readonly property bool available: !!app.previewLinkFrom && !card.linking && !card.modelData.privateSession
+                                readonly property bool snapped: app.linkDropTarget === card.nodeId || available && inputHit.containsMouse
+                                visible: !card.modelData.privateSession
+                                x: -width / 2
+                                y: 55 - height / 2
+                                width: available ? 14 : 8
+                                height: width
+                                radius: width / 2
+                                z: 2
+                                color: snapped ? app.liveColor : available ? app.panel : app.accent
+                                border.color: available ? app.liveColor : app.accent
+                                Behavior on width { enabled: !app.reduceMotion; NumberAnimation { duration: 130 } }
+                                Rectangle {
+                                    anchors.fill: parent
+                                    anchors.margins: -5
+                                    radius: width / 2
+                                    visible: inputPort.snapped
+                                    color: Qt.alpha(app.liveColor, 0.18)
+                                    border.color: Qt.alpha(app.liveColor, 0.48)
+                                }
+                                MouseArea {
+                                    id: inputHit
+                                    anchors.fill: parent
+                                    anchors.margins: -5
+                                    enabled: inputPort.available && !app.linkDragFrom
+                                    hoverEnabled: true
+                                    cursorShape: Qt.CrossCursor
+                                    onClicked: app.connectPorts(app.connectFrom, card.nodeId)
+                                }
                             }
 
                             Rectangle {
-                                x: card.width - 7
-                                y: 48
+                                id: outputPort
+                                objectName: "link-output-" + card.nodeId
+                                x: card.width - width / 2
+                                y: 55 - height / 2
                                 visible: !card.modelData.privateSession
-                                width: 14
-                                height: 14
-                                radius: 7
+                                width: 18
+                                height: 18
+                                radius: 4
+                                z: 2
                                 color: card.linking || connector.containsMouse ? app.accent : app.panel
                                 border.color: app.accent
+                                Label {
+                                    anchors.centerIn: parent
+                                    text: "+"
+                                    font.pixelSize: 14
+                                    font.bold: true
+                                    color: card.linking || connector.containsMouse ? app.workspace : app.accent
+                                }
                                 MouseArea {
                                     id: connector
                                     anchors.fill: parent
                                     anchors.margins: -4
                                     hoverEnabled: true
-                                    cursorShape: Qt.CrossCursor
-                                    onClicked: {
+                                    preventStealing: true
+                                    cursorShape: pressed ? Qt.ClosedHandCursor : Qt.CrossCursor
+                                    property point start
+                                    property bool dragged: false
+                                    property bool wasArmed: false
+                                    onPressed: mouse => {
                                         board.forceActiveFocus()
-                                        app.connectFrom = card.linking ? "" : card.nodeId
+                                        wheelCamera.stop()
+                                        cameraMotion.stop()
+                                        start = mapToItem(board, mouse.x, mouse.y)
+                                        dragged = false
+                                        wasArmed = app.connectFrom === card.nodeId
+                                        app.connectFrom = ""
+                                        app.linkDragFrom = card.nodeId
+                                        app.trackLinkPointer(start)
                                     }
+                                    onPositionChanged: mouse => {
+                                        if (!pressed || app.linkDragFrom !== card.nodeId)
+                                            return
+                                        const position = mapToItem(board, mouse.x, mouse.y)
+                                        dragged = dragged || Math.hypot(position.x - start.x, position.y - start.y) >= 4
+                                        app.trackLinkPointer(position)
+                                    }
+                                    onReleased: mouse => {
+                                        if (app.linkDragFrom !== card.nodeId)
+                                            return
+                                        const position = mapToItem(board, mouse.x, mouse.y)
+                                        dragged = dragged || Math.hypot(position.x - start.x, position.y - start.y) >= 4
+                                        app.trackLinkPointer(position)
+                                        const target = app.linkDropTarget
+                                        app.cancelDraggedLink()
+                                        if (dragged && target)
+                                            app.connectPorts(card.nodeId, target)
+                                        else if (!dragged && !wasArmed)
+                                            app.connectFrom = card.nodeId
+                                    }
+                                    onCanceled: app.cancelDraggedLink()
                                 }
-                                ToolTip.visible: connector.containsMouse
-                                ToolTip.text: qsTr("Link to another agent")
+                                ToolTip.visible: connector.containsMouse && !connector.pressed
+                                ToolTip.text: qsTr("Drag to an input dot")
                             }
                         }
                     }
@@ -2135,6 +2682,7 @@ ApplicationWindow {
                     anchors.left: parent.left
                     anchors.top: parent.top
                     anchors.margins: 17
+                    visible: !!app.previewLinkFrom || board.width >= boardTools.implicitWidth + width + 42
                     height: 30
                     width: boardStatus.implicitWidth + 22
                     radius: Math.min(4, app.radius)
@@ -2143,18 +2691,18 @@ ApplicationWindow {
                     Label {
                         id: boardStatus
                         anchors.centerIn: parent
-                        color: app.connectFrom ? app.accent : app.muted
-                        text: app.connectFrom ? qsTr("Select the destination agent · Esc to cancel")
-                                              : qsTr("SESSION MAP")
+                        color: app.previewLinkFrom ? app.accent : app.muted
+                        text: app.previewLinkFrom ? qsTr("Link to an input dot · Esc to cancel") : qsTr("SESSION MAP")
                     }
                 }
 
                 Row {
+                    id: boardTools
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.margins: 17
                     spacing: 6
-                    visible: !app.connectFrom
+                    visible: !app.previewLinkFrom
                     ApprovalButton {
                         objectName: "graph-approval-queue"
                         shell: app
@@ -2163,14 +2711,13 @@ ApplicationWindow {
                         count: app.pendingApprovals.length
                         onClicked: app.openApprovalQueue()
                     }
-                    SessionFilters { objectName: "graph-session-filters"; shell: app }
-                    Action {
-                        objectName: "graph-newest-first"
-                        text: qsTr("Newest First")
-                        enabled: backend.agents.length > 0 || app.graphNewestFirst
-                        current: app.graphNewestFirst
-                        onClicked: app.toggleGraphNewest()
+                    SessionFilters { id: graphFilters; objectName: "graph-session-filters"; shell: app }
+                    BulkActionButton {
+                        objectName: "graph-bulk-action"
+                        shell: app
+                        enabled: backend.agents.length > 0 || backend.hiddenWorkerCount > 0
                     }
+
                 }
             }
 
@@ -2736,7 +3283,7 @@ ApplicationWindow {
                     font.pixelSize: 11
                 }
                 Label {
-                    text: qsTr("ALT+T VIEW  /  F6 FIND  /  ALT+← / → AGENT")
+                    text: qsTr("ALT+T VIEW  /  ALT+SHIFT+T CONTROLS  /  F6 FIND")
                     color: app.cyan
                     font.pixelSize: 10
                 }
@@ -2744,12 +3291,17 @@ ApplicationWindow {
         }
     }
 
+    function openBulkAction() {
+        if (backend.agents.length || backend.hiddenWorkerCount)
+            bulkDialog.open()
+    }
+
     PanelDialog {
         id: bulkDialog
         objectName: "bulk-actions"
         anchors.centerIn: parent
         width: Math.min(app.width - 48, 590)
-        title: qsTr("Bulk actions")
+        title: qsTr("Bulk Action")
         property var checkedIds: ({})
         property bool confirming: false
         readonly property var chosen: backend.agents.filter(node => checkedIds[node.id])
@@ -2757,12 +3309,35 @@ ApplicationWindow {
         readonly property int workers: chosen.length - sessions
         readonly property var matches: {
             const query = bulkSearch.text.trim().toLowerCase()
-            return backend.agents.filter(node => [app.titleFor(node), node.project, node.name, node.kind || qsTr("Session")]
-                .some(value => (value || "").toLowerCase().includes(query)))
+            const pending = bulkStatus.currentValue === "approval"
+            const states = bulkStatus.currentValue?.split(",") || []
+            const nodes = backend.agents.filter(node => {
+                if (bulkKind.currentValue === "session" && node.kind
+                        || bulkKind.currentValue === "worker" && !node.kind)
+                    return false
+                const state = node.workerState || node.activityState || "unknown"
+                if (bulkStatus.currentValue && (pending ? !node.approval : !states.includes(state)))
+                    return false
+                return [app.titleFor(node), node.project, node.name, node.kind || qsTr("Session")]
+                    .some(value => (value || "").toLowerCase().includes(query))
+            })
+            if (bulkOrder.currentValue) {
+                nodes.sort((a, b) => {
+                    const left = a.createdAt || 0
+                    const right = b.createdAt || 0
+                    if (!left || !right)
+                        return Number(!!right) - Number(!!left)
+                    return bulkOrder.currentValue === "oldest" ? left - right : right - left
+                })
+            }
+            return nodes
         }
         onOpened: {
             checkedIds = ({})
             confirming = false
+            bulkKind.currentIndex = 0
+            bulkStatus.currentIndex = 0
+            bulkOrder.currentIndex = 0
             bulkSearch.clear()
             bulkList.currentIndex = 0
             bulkSearch.forceActiveFocus()
@@ -2809,12 +3384,48 @@ ApplicationWindow {
                 Keys.onDownPressed: bulkList.forceActiveFocus()
                 onAccepted: bulkList.forceActiveFocus()
             }
+            RowLayout {
+                Layout.fillWidth: true
+                BulkPicker {
+                    id: bulkKind
+                    Accessible.name: qsTr("Agent type")
+                    model: [
+                        { label: qsTr("All agents"), value: "" },
+                        { label: qsTr("Sessions"), value: "session" },
+                        { label: qsTr("Workers"), value: "worker" }
+                    ]
+                }
+                BulkPicker {
+                    id: bulkStatus
+                    objectName: "bulk-status"
+                    Accessible.name: qsTr("Activity status")
+                    model: [
+                        { label: qsTr("All statuses"), value: "" },
+                        { label: qsTr("Needs approval"), value: "approval" },
+                        { label: qsTr("Working / CPU Active"), value: "working,cpu-active" },
+                        { label: qsTr("Idle / Quiet"), value: "idle,quiet" },
+                        { label: qsTr("Done"), value: "done" },
+                        { label: qsTr("Stopped"), value: "stopped" },
+                        { label: qsTr("Unknown"), value: "unknown" }
+                    ]
+                }
+                BulkPicker {
+                    id: bulkOrder
+                    objectName: "bulk-order"
+                    Accessible.name: qsTr("Date order")
+                    model: [
+                        { label: qsTr("Default order"), value: "" },
+                        { label: qsTr("Oldest First"), value: "oldest" },
+                        { label: qsTr("Newest First"), value: "newest" }
+                    ]
+                }
+            }
             ListView {
                 id: bulkList
                 objectName: "bulk-list"
                 WheelMomentum { view: bulkList; reduceMotion: app.reduceMotion }
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(45, Math.min(308, count * 38))
+                Layout.preferredHeight: Math.max(45, Math.min(268, count * 38))
                 clip: true
                 model: bulkDialog.matches
                 keyNavigationEnabled: true
@@ -2856,10 +3467,31 @@ ApplicationWindow {
                         PixelBadge { role: bulkRow.modelData.kind ? "worker" : "session"; ink: bulkRow.modelData.kind ? app.workerColor : app.liveColor }
                         Label { Layout.fillWidth: true; text: app.titleFor(bulkRow.modelData); elide: Text.ElideRight }
                         Label {
-                            text: bulkRow.modelData.project || bulkRow.modelData.name
+                            text: app.createdLabel(bulkRow.modelData)
+                            visible: !!bulkOrder.currentValue
                             color: app.muted
-                            Layout.maximumWidth: 145
+                            font.pixelSize: 10
+                            Layout.maximumWidth: 154
                             elide: Text.ElideRight
+                        }
+                        Label {
+                            text: bulkRow.modelData.project || bulkRow.modelData.name
+                            visible: !bulkOrder.currentValue
+                            color: app.muted
+                            Layout.maximumWidth: 120
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            visible: !!bulkRow.modelData.approval
+                            text: qsTr("Needs approval")
+                            color: app.accent
+                            font.pixelSize: 10
+                        }
+                        ActivityBadge {
+                            shell: app
+                            compact: true
+                            visible: !bulkRow.modelData.approval
+                            activity: bulkRow.modelData.workerState || bulkRow.modelData.activityState || ""
                         }
                     }
                 }
@@ -2917,6 +3549,52 @@ ApplicationWindow {
         }
     }
 
+    component BulkPicker: ComboBox {
+        id: picker
+        Layout.fillWidth: true
+        textRole: "label"
+        valueRole: "value"
+        leftPadding: 8
+        rightPadding: 24
+        implicitHeight: 32
+        indicator: Label {
+            x: picker.width - width - 8
+            anchors.verticalCenter: parent.verticalCenter
+            color: app.cyan
+            text: "▾"
+        }
+        contentItem: Label {
+            text: picker.displayText
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        background: Rectangle {
+            color: picker.hovered ? app.surface : app.workspace
+            border.color: picker.activeFocus || picker.popup.visible ? app.cyan : app.line
+            radius: app.radius
+        }
+        delegate: ItemDelegate {
+            required property var modelData
+            required property int index
+            width: ListView.view.width
+            implicitHeight: 32
+            highlighted: picker.highlightedIndex === index
+            contentItem: Label { text: modelData.label; verticalAlignment: Text.AlignVCenter }
+            background: Rectangle { color: highlighted ? app.selection : hovered ? app.surface : app.workspace }
+        }
+        popup: PanelPopup {
+            y: picker.height + 4
+            width: picker.width
+            padding: 4
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: picker.delegateModel
+                currentIndex: picker.highlightedIndex
+            }
+        }
+    }
+
     PanelDialog {
         id: approvalQueue
         objectName: "approval-queue"
@@ -2924,6 +3602,7 @@ ApplicationWindow {
         title: qsTr("Pending approvals")
         pixelIcon: "help"
         standardButtons: Dialog.Close
+        onOpened: approvalRows.itemAt(0)?.forceActiveFocus()
         width: Math.min(app.width - 40, 420)
         contentItem: ScrollView {
             id: approvalScroll
@@ -2940,12 +3619,15 @@ ApplicationWindow {
                     color: app.muted
                 }
                 Repeater {
+                    id: approvalRows
                     model: app.pendingApprovals
                     Action {
                         required property var modelData
                         Layout.fillWidth: true
                         objectName: "queued-approval-" + modelData.id
                         text: qsTr("%1  ↗").arg(app.titleFor(modelData))
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
                         onClicked: {
                             approvalQueue.close()
                             app.revealApproval(modelData.id)
@@ -3469,6 +4151,8 @@ ApplicationWindow {
         title: qsTr("RelayGrid help")
         pixelIcon: "help"
         standardButtons: Dialog.Close
-        contentItem: HelpContent { shell: app }
+        onOpened: helpContent.focusSearch()
+        Shortcut { sequence: "Ctrl+F"; enabled: controlsDialog.opened; onActivated: helpContent.focusSearch() }
+        contentItem: HelpContent { id: helpContent; objectName: "help-content"; shell: app }
     }
 }

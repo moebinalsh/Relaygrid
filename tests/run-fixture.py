@@ -1,4 +1,4 @@
-"""Give the test real Linux processes and deterministic multiplexer replies."""
+"""Give the test real local processes and deterministic multiplexer replies."""
 
 from datetime import datetime, timezone
 import json
@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory(prefix="relaygrid-test-") as fixture:
     try:
         for provider in ("codex", "claude", "opencode", "aider", "fixture-agent"):
             tool = root / provider
-            shutil.copy2("/usr/bin/sleep", tool)
+            shutil.copy2(shutil.which("sleep") or "/bin/sleep", tool)
             master, slave = pty.openpty()
             options = (
                 {"HERDR_PANE_ID": "w1:p2"} if provider == "claude" else

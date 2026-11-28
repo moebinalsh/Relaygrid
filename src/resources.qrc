@@ -8,7 +8,11 @@
         <file>ApprovalButton.qml</file>
         <file>ApprovalGlow.qml</file>
         <file>SessionFilters.qml</file>
+        <file>SessionStrip.qml</file>
+        <file>BulkActionButton.qml</file>
+        <file>ViewButton.qml</file>
         <file>GraphBackdrop.qml</file>
+        <file>SessionCardStyle.qml</file>
         <file>HelpContent.qml</file>
         <file>provider-icons/claude.png</file>
         <file>provider-icons/codex.png</file>

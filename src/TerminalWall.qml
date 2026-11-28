@@ -13,7 +13,6 @@ Item {
     readonly property bool inputActive: !!grid.currentItem?.terminalFocused
     property var frames: ({})
     property var frameOrder: []
-    property bool dense: false
     readonly property bool newestFirst: shell.terminalNewestFirst
     property real beforeSortOffset: -1
     onNewestFirstChanged: Qt.callLater(() => {
@@ -33,18 +32,40 @@ Item {
     }
     readonly property bool runningOnly: shell.runningOnly
     onRunningOnlyChanged: Qt.callLater(synchronize)
+    readonly property bool approvalsFirst: shell.approvalsFirst
+    onApprovalsFirstChanged: Qt.callLater(synchronize)
     readonly property int columns: Math.max(1, Math.min(slots.count,
-        Math.floor(grid.width / (dense ? 342 : 475))))
+        Math.floor(grid.width / shell.terminalTileSize.minWidth)))
     readonly property int rows: Math.max(1, Math.ceil(slots.count / columns))
 
     signal selected(string id, bool navigateOnly)
     signal showGraph(string id)
     signal requestAgent()
 
+    readonly property bool toolbarFocused: shell.focusWithin(viewToolbar)
+    readonly property bool viewMenuOpen: terminalFilters.menuOpen || layoutMenu.visible
+
+    function focusFilters() {
+        terminalFilters.forceActiveFocus(Qt.ShortcutFocusReason)
+    }
+
+    function openFilters() {
+        terminalFilters.openMenu()
+    }
+
+    function openLayoutMenu() {
+        layoutButton.forceActiveFocus(Qt.ShortcutFocusReason)
+        layoutMenu.open()
+    }
+
     function synchronize() {
         const sessions = shell.visibleSessions.slice()
-        if (newestFirst)
-            sessions.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+        if (newestFirst || approvalsFirst) {
+            sessions.sort((a, b) => {
+                const priority = approvalsFirst ? Number(!!b.approval) - Number(!!a.approval) : 0
+                return priority || (newestFirst ? (b.createdAt || 0) - (a.createdAt || 0) : 0)
+            })
+        }
         const wanted = sessions.map(node => node.id)
         for (let i = slots.count - 1; i >= 0; --i)
             if (!wanted.includes(slots.get(i).nodeKey))
@@ -194,9 +215,11 @@ Item {
         spacing: 14
 
         RowLayout {
+            id: viewToolbar
             Layout.fillWidth: true
             spacing: 12
             ColumnLayout {
+                Layout.fillWidth: true
                 spacing: 5
                 DeckLabel {
                     text: qsTr("TERMINALS")
@@ -205,13 +228,13 @@ Item {
                     font.letterSpacing: 3
                 }
                 DeckLabel {
+                    Layout.fillWidth: true
                     text: wall.showShortcutHints
                         ? qsTr("Ctrl+Tab to select · Return to open · Shift+wheel for terminal history")
                         : qsTr("Select a tile to type. Other panes keep updating.")
                     color: wall.shell.muted
                 }
             }
-            Item { Layout.fillWidth: true }
             ApprovalButton {
                 objectName: "terminal-approval-queue"
                 shell: wall.shell
@@ -222,26 +245,90 @@ Item {
                 onClicked: wall.shell.openApprovalQueue()
             }
             SessionFilters {
+                id: terminalFilters
                 objectName: "terminal-session-filters"
                 Layout.alignment: Qt.AlignVCenter
                 shell: wall.shell
             }
-            ToolButton {
-                objectName: "terminal-newest-first"
+            BulkActionButton {
+                objectName: "terminal-bulk-action"
+                shell: wall.shell
                 Layout.alignment: Qt.AlignVCenter
-                text: qsTr("Newest First")
-                checkable: true
-                checked: wall.newestFirst
-                font.family: wall.shell.mono
-                onClicked: wall.toggleNewest()
+                enabled: backend.agents.length > 0 || backend.hiddenWorkerCount > 0
             }
-            ToolButton {
-                text: wall.dense ? qsTr("COMPACT") : qsTr("COMFORTABLE")
-                checkable: true
-                checked: wall.dense
-                font.family: wall.shell.mono
-                onClicked: wall.dense = !wall.dense
-                Accessible.name: qsTr("Toggle compact terminal tiles")
+
+            ViewButton {
+                id: layoutButton
+                objectName: "terminal-layout-menu"
+                Layout.alignment: Qt.AlignVCenter
+                shell: wall.shell
+                text: qsTr("Layout")
+                Accessible.name: qsTr("Terminal layout · %1").arg(wall.shell.terminalTileSize.name)
+                selected: layoutMenu.opened
+                onClicked: wall.openLayoutMenu()
+                ToolTip.visible: hovered && !layoutMenu.opened
+                ToolTip.text: wall.shell.terminalTileSize.name
+                contentItem: RowLayout {
+                    spacing: 6
+                    Grid {
+                        columns: 2
+                        spacing: 2
+                        Layout.alignment: Qt.AlignVCenter
+                        Repeater {
+                            model: 4
+                            Rectangle {
+                                required property int index
+                                width: 5
+                                height: 4
+                                color: index === 0 ? wall.shell.cyan : "transparent"
+                                border.color: wall.shell.cyan
+                            }
+                        }
+                    }
+                    DeckLabel { text: layoutButton.text; Layout.alignment: Qt.AlignVCenter }
+                    DeckLabel { text: "▾"; color: wall.shell.cyan; Layout.alignment: Qt.AlignVCenter }
+                }
+
+                Popup {
+                    id: layoutMenu
+                    objectName: "terminal-layout-popup"
+                    x: layoutButton.width - width
+                    y: layoutButton.height + 6
+                    width: 162
+                    padding: 5
+                    focus: true
+                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                    background: Rectangle {
+                        color: wall.shell.panel
+                        border.color: wall.shell.line
+                        radius: wall.shell.radius
+                    }
+                    onOpened: {
+                        const index = wall.shell.terminalDensities.findIndex(size => size.id === wall.shell.terminalDensity)
+                        layoutChoices.itemAt(Math.max(0, index))?.forceActiveFocus()
+                    }
+                    contentItem: ColumnLayout {
+                        spacing: 3
+                        Repeater {
+                            id: layoutChoices
+                            model: wall.shell.terminalDensities
+                            ViewButton {
+                                required property var modelData
+                                objectName: "terminal-layout-" + modelData.id
+                                shell: wall.shell
+                                Layout.fillWidth: true
+                                text: modelData.name
+                                toggle: true
+                                selected: wall.shell.terminalDensity === modelData.id
+                                onClicked: {
+                                    wall.shell.terminalDensity = modelData.id
+                                    layoutMenu.close()
+                                    layoutButton.forceActiveFocus()
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -255,7 +342,7 @@ Item {
                 anchors.fill: parent
                 anchors.rightMargin: scrollBar.visible ? scrollBar.width + 4 : 0
                 cellWidth: Math.max(1, Math.floor(width / wall.columns))
-                cellHeight: Math.max(wall.dense ? 243 : 256, Math.floor(height / wall.rows))
+                cellHeight: Math.max(wall.shell.terminalTileSize.minHeight, Math.floor(height / wall.rows))
                 model: slots
                 clip: true
                 keyNavigationEnabled: false
@@ -330,6 +417,7 @@ Item {
                     border.color: privateSession ? wall.shell.privacyColor
                         : focused ? wall.shell.accent : tileHover.hovered ? wall.shell.cyan : wall.shell.line
                     border.width: focused ? 2 : 1
+                    radius: wall.shell.cardRadius
                     Behavior on border.color { enabled: !wall.shell.reduceMotion; ColorAnimation { duration: 130 } }
                     ApprovalGlow {
                         objectName: "terminal-approval-glow-" + tile.nodeKey
@@ -391,6 +479,13 @@ Item {
                                 height: parent.height
                                 color: tile.focused ? wall.shell.accent : wall.shell.line
                             }
+                            SessionCardStyle {
+                                anchors.fill: parent
+                                appearance: wall.shell.cardStyle
+                                ink: tile.privateSession ? wall.shell.privacyColor : wall.shell.cyan
+                                rule: wall.shell.line
+                                terminalHeader: true
+                            }
                             RowLayout {
                                 anchors.fill: parent
                                 anchors.leftMargin: 14
@@ -419,7 +514,7 @@ Item {
                                     DeckLabel {
                                         Layout.fillWidth: true
                                         text: wall.shell.titleFor(tile.node)
-                                        font.pixelSize: 14
+                                        font.pixelSize: wall.shell.cardStyle === "arcade" ? 16 : 14
                                         font.bold: true
                                     }
                                     DeckLabel {
@@ -608,6 +703,8 @@ Item {
                                 text: tile.privateSession ? qsTr("Private session · use Open")
                                       : !tile.attachable
                                       ? tile.frame === undefined ? qsTr("Finding terminal window…")
+                                        : tile.frame?.previewError === "permission"
+                                          ? qsTr("Screen Recording needed · Find → Enable window previews")
                                         : tile.frame?.previewError === "capture"
                                           ? qsTr("Window capture failed · use Open")
                                         : tile.frame?.previewError === "match"

@@ -5,11 +5,17 @@ import QtQuick.Layouts
 Button {
     id: control
     required property var shell
-    readonly property int filterCount: Number(shell.runningOnly) + Number(shell.hideDoneWorkers)
+    readonly property bool menuOpen: panel.visible
+    function openMenu() {
+        forceActiveFocus()
+        panel.open()
+    }
+    readonly property int filterCount: Number(shell.runningOnly) + Number(shell.hideDoneWorkers) + Number(shell.approvalsFirst) + Number(shell.timestampsRequired)
 
     text: filterCount ? qsTr("Filters · %1").arg(filterCount) : qsTr("Filters")
     Accessible.name: text
     flat: true
+    focusPolicy: Qt.StrongFocus
     hoverEnabled: true
     font.family: shell.mono
     font.pixelSize: 12
@@ -23,7 +29,11 @@ Button {
     rightInset: 0
     implicitHeight: 32
     implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
-    onClicked: panel.open()
+    onClicked: openMenu()
+    Keys.onReturnPressed: openMenu()
+    Keys.onEnterPressed: openMenu()
+    ToolTip.visible: hovered && !panel.visible
+    ToolTip.text: qsTr("Focus view controls · Alt+Shift+T")
 
     background: Rectangle {
         radius: control.shell.radius
@@ -52,11 +62,13 @@ Button {
 
     Popup {
         id: panel
+        objectName: control.objectName + "-popup"
         x: control.width - width
         y: control.height + 6
         width: 240
         padding: 7
         focus: true
+        onOpened: (createdTime.enabled ? createdTime : approvalsFirst).forceActiveFocus()
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: Rectangle {
             color: control.shell.panel
@@ -66,10 +78,27 @@ Button {
         contentItem: ColumnLayout {
             spacing: 3
             FilterToggle {
+                id: createdTime
+                objectName: control.objectName + "-created-time"
                 text: qsTr("Created Time")
                 checked: control.shell.showCreatedTimes
                 enabled: !control.shell.timestampsRequired
                 onClicked: control.shell.toggleCreatedTimes()
+            }
+            FilterToggle {
+                id: approvalsFirst
+                objectName: control.objectName + "-approvals-first"
+                text: qsTr("Approvals First")
+                checked: control.shell.approvalsFirst
+                onClicked: control.shell.approvalsFirst = !control.shell.approvalsFirst
+            }
+            FilterToggle {
+                objectName: control.objectName + "-newest-first"
+                text: qsTr("Newest First")
+                checked: control.shell.timestampsRequired
+                enabled: checked || (control.shell.workspaceMode === 0 ? control.shell.graphAgents.length > 0
+                    : control.shell.liveAgents.length > 0)
+                onClicked: control.shell.toggleViewNewest()
             }
             FilterToggle {
                 text: qsTr("Hide Done Workers")
@@ -86,6 +115,9 @@ Button {
 
     component FilterToggle: Switch {
         id: toggle
+        focusPolicy: Qt.StrongFocus
+        Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
         Layout.fillWidth: true
         hoverEnabled: true
         padding: 8

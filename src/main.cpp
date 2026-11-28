@@ -1,11 +1,15 @@
 #include "backend.h"
 #include "terminal.h"
 #include "private-session.h"
+#ifdef Q_OS_MACOS
+#include "desktop-mac.h"
+#endif
 
 #include <QColor>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -17,6 +21,22 @@
 #include <QTimer>
 
 namespace {
+#ifdef Q_OS_MACOS
+void configureMacToolPath()
+{
+    // Finder launches use a shorter PATH than a user's interactive shell.
+    auto paths = qEnvironmentVariable("PATH", "/usr/bin:/bin:/usr/sbin:/sbin").split(':', Qt::SkipEmptyParts);
+    const auto home = QDir::homePath();
+    const QStringList toolPaths{home + "/.local/bin", home + "/.local/share/mise/shims",
+                                home + "/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin"};
+    for (const auto &path : toolPaths) {
+        if (!paths.contains(path) && QDir(path).exists())
+            paths.append(path);
+    }
+    qputenv("PATH", QFile::encodeName(paths.join(':')));
+}
+#endif
+
 QVariantMap desktopPalette()
 {
     QVariantMap palette{
@@ -58,7 +78,9 @@ QVariantMap desktopPalette()
 }
 }
 
+#ifdef Q_OS_LINUX
 int printWaylandToplevels();
+#endif
 
 int main(int argc, char **argv)
 {
@@ -66,16 +88,22 @@ int main(int argc, char **argv)
         QCoreApplication app(argc, argv);
         return runPrivateCodex(QString::fromLocal8Bit(argv[2]));
     }
+#ifdef Q_OS_MACOS
+    configureMacToolPath();
+#endif
+#ifdef Q_OS_LINUX
     if (argc == 2 && QByteArrayView(argv[1]) == "--foreign-toplevels")
         return printWaylandToplevels();
     // RelayGrid has no portal operations. Avoid a second registration when
     // the launcher has already associated the D-Bus connection with an ID.
     if (!qEnvironmentVariableIsSet("QT_NO_XDG_DESKTOP_PORTAL"))
         qputenv("QT_NO_XDG_DESKTOP_PORTAL", "1");
+#endif
     QGuiApplication app(argc, argv);
     app.setApplicationName("RelayGrid");
     app.setOrganizationName("RelayGrid");
     app.setDesktopFileName("relaygrid");
+    app.setWindowIcon(QIcon(":/relaygrid.svg"));
     QQuickStyle::setStyle("Material");
     qmlRegisterType<Terminal>("RelayGrid", 1, 0, "TerminalSurface");
 
@@ -99,6 +127,12 @@ int main(int argc, char **argv)
     QObject::connect(&themeTimer, &QTimer::timeout, &app, refreshTheme);
     themeTimer.start(2500);
 
+#ifdef Q_OS_MACOS
+    const auto refreshMotion = [&reduceMotion, &refreshTheme] {
+        reduceMotion = macReduceMotion();
+        refreshTheme();
+    };
+#else
     QProcess motion;
     QObject::connect(&motion, &QProcess::finished, &app, [&motion, &reduceMotion, &refreshTheme](int status) {
         if (status != 0)
@@ -115,6 +149,7 @@ int main(int argc, char **argv)
         if (motion.state() == QProcess::NotRunning && !qEnvironmentVariableIsEmpty("HYPRLAND_INSTANCE_SIGNATURE"))
             motion.start("hyprctl", {"-j", "getoption", "animations:enabled"});
     };
+#endif
     QObject::connect(&themeTimer, &QTimer::timeout, &app, refreshMotion);
     refreshMotion();
 

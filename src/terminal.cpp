@@ -14,17 +14,37 @@
 #include <cmath>
 #include <csignal>
 #include <fcntl.h>
+#ifdef Q_OS_MACOS
+#include <util.h>
+#else
 #include <pty.h>
+#endif
 #include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <utility>
 
 namespace {
+#ifdef Q_OS_MACOS
+// Qt maps the physical Control key to Meta on macOS.
+constexpr auto terminalControl = Qt::MetaModifier;
+#else
+constexpr auto terminalControl = Qt::ControlModifier;
+#endif
+
+bool clipboardShortcut(Qt::KeyboardModifiers modifiers)
+{
+#ifdef Q_OS_MACOS
+    if (modifiers == Qt::ControlModifier)
+        return true;
+#endif
+    return modifiers == (Qt::ControlModifier | Qt::ShiftModifier);
+}
+
 VTermModifier modifiers(Qt::KeyboardModifiers keys)
 {
     return VTermModifier((keys.testFlag(Qt::ShiftModifier) ? VTERM_MOD_SHIFT : 0)
-                         | (keys.testFlag(Qt::ControlModifier) ? VTERM_MOD_CTRL : 0)
+                         | (keys.testFlag(terminalControl) ? VTERM_MOD_CTRL : 0)
                          | (keys.testFlag(Qt::AltModifier) ? VTERM_MOD_ALT : 0));
 }
 
@@ -503,11 +523,11 @@ void Terminal::keyPressEvent(QKeyEvent *event)
 {
     const auto key = event->key();
     const auto mods = event->modifiers();
-    if (mods == (Qt::ControlModifier | Qt::ShiftModifier) && key == Qt::Key_C) {
+    if (clipboardShortcut(mods) && key == Qt::Key_C) {
         copy();
         return;
     }
-    if (mods == (Qt::ControlModifier | Qt::ShiftModifier) && key == Qt::Key_V) {
+    if (clipboardShortcut(mods) && key == Qt::Key_V) {
         paste();
         return;
     }
@@ -534,7 +554,7 @@ void Terminal::keyPressEvent(QKeyEvent *event)
         vterm_keyboard_key(m_terminal, keys.value(key), modifiers(mods));
     else if (key >= Qt::Key_F1 && key <= Qt::Key_F12)
         vterm_keyboard_key(m_terminal, VTermKey(VTERM_KEY_FUNCTION(key - Qt::Key_F1 + 1)), modifiers(mods));
-    else if (mods.testFlag(Qt::ControlModifier) && key >= Qt::Key_A && key <= Qt::Key_Z)
+    else if (mods.testFlag(terminalControl) && key >= Qt::Key_A && key <= Qt::Key_Z)
         vterm_keyboard_unichar(m_terminal, 'a' + key - Qt::Key_A, modifiers(mods));
     else if (!event->text().isEmpty()) {
         for (const auto codepoint : event->text().toUcs4())
