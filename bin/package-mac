@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname "${BASH_SOURCE[0]}")/.."
+[[ $(uname -s) == Darwin ]] || { printf 'Build the macOS bundle on a Mac.\n' >&2; exit 1; }
+
+bin/build
+qmake_path=$(command -v "${QMAKE:-$(brew --prefix qtbase)/bin/qmake}")
+qt_bin="$(dirname "$qmake_path")"
+destination="$PWD/build/RelayGrid-macOS-$(uname -m).zip"
+stage=$(mktemp -d "${TMPDIR:-/tmp}/relaygrid-package.XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+app="$stage/RelayGrid.app"
+ditto build/macos/RelayGrid.app "$app"
+"$qt_bin/macdeployqt" "$app" -qmldir="$PWD/src" -codesign=-
+"$app/Contents/MacOS/RelayGrid" --check
+ditto -c -k --keepParent "$app" "$stage/RelayGrid.zip"
+mv -f "$stage/RelayGrid.zip" "$destination"
+printf '%s\n' "$destination"
