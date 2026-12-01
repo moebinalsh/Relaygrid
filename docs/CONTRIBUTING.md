@@ -33,10 +33,19 @@ Before release, record results from Omarchy and the actual Debian-family desktop
 
 Record the macOS version, architecture, SDK, and Qt version. Test both the checkout build and the locally packaged bundle.
 
-1. Install the dependencies from the [README](../README.md), build with `bin/build`, and launch RelayGrid from Finder. Run `bin/test` with Python 3.
+1. Build the current `main` revision using the [macOS setup instructions](../README.md#set-up-on-macos), then launch RelayGrid from Finder and run `bin/test` with Python 3. Open the demo to compare the Graph, Terminal Wall, Context tab, approval queue, and appearance picker with the [screenshot tour](SCREENSHOTS.md).
 2. Start a Codex or Claude Code session in an existing tmux pane. Verify discovery, embedded input, pop-out, and an approval from the tile. Check that Command+C and Command+V use the clipboard and Control+C reaches the terminal.
 3. Start a standalone agent in Terminal. Test window focus, then enable Screen Recording through Find and verify that the preview shows the intended terminal. Check the ambiguous-window fallback with multiple Terminal windows.
 4. Verify worker detection and session metadata after a restart. Test private session creation and confirm its metadata is excluded from saved positions and profiles.
 5. Run `bin/package-mac`. Unzip elsewhere and run the bundled app without relying on the original checkout. Repeat on each architecture intended for release.
 
 The Linux fixture covers shared logic and Hyprland previews. Apple APIs, permissions, and packaging require a Mac.
+
+## Capture demo screenshots
+
+Build the app, then use `--screenshot` with an output path. Add one of `--worker-preview`, `--terminal-preview`, `--context-preview`, `--approval-preview`, `--appearance-preview`, or `--private-preview` to select a view. Screenshot mode supplies demo sessions and exits after saving the image.
+
+```bash
+build/relaygrid --screenshot /tmp/relaygrid-approvals.png --approval-preview
+build/macos/RelayGrid.app/Contents/MacOS/RelayGrid --screenshot /tmp/relaygrid-approvals.png --approval-preview
+```

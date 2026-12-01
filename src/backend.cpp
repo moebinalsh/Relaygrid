@@ -12,11 +12,14 @@
 #include "windowmatch.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QBuffer>
 #include <QImage>
+#include <QImageReader>
 #include <QPromise>
 
 #include <QClipboard>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -576,7 +579,7 @@ QByteArray captureWindow(const QString &identifier, QString &error)
     if (identifier.isEmpty() || identifier.size() > 256)
         return {};
     QProcess capture;
-    capture.start("grim", {"-T", identifier, "-s", "0.75", "-t", "png", "-l", "1", "-"}, QIODevice::ReadOnly);
+    capture.start("grim", {"-T", identifier, "-s", "0.5", "-t", "png", "-l", "1", "-"}, QIODevice::ReadOnly);
     if (!capture.waitForStarted(850)) {
         error = capture.errorString();
         return {};
@@ -620,6 +623,26 @@ QVariantMap capturePaneFrame(const QVariantMap &node)
     return {{id, result.ok ? QVariant(result.output.right(42000)) : QVariant(false)}};
 }
 
+constexpr QSize maximumPreviewSize{960, 640};
+
+#ifdef Q_OS_LINUX
+QImage readPreview(const QByteArray &png)
+{
+    if (png.isEmpty())
+        return {};
+    QBuffer buffer;
+    buffer.setData(png);
+    buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer, "PNG");
+    const auto size = reader.size();
+    if (!size.isValid())
+        return {};
+    if (size.width() > maximumPreviewSize.width() || size.height() > maximumPreviewSize.height())
+        reader.setScaledSize(size.scaled(maximumPreviewSize, Qt::KeepAspectRatio));
+    return reader.read();
+}
+#endif
+
 void captureWindowFrames(QPromise<QVariantMap> &promise, const QList<QVariantMap> &targets)
 {
 #ifdef Q_OS_MACOS
@@ -653,6 +676,8 @@ void captureWindowFrames(QPromise<QVariantMap> &promise, const QList<QVariantMap
                     frame.insert("previewError", "capture");
                     frame.insert("previewDetail", error);
                 } else {
+                    if (image.width() > maximumPreviewSize.width() || image.height() > maximumPreviewSize.height())
+                        image = image.scaled(maximumPreviewSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
                     const QByteArrayView bytes(reinterpret_cast<const char *>(image.constBits()), image.sizeInBytes());
                     frame.insert("frameId", QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()));
                     frame.insert("windowImage", std::move(image));
@@ -711,7 +736,7 @@ void captureWindowFrames(QPromise<QVariantMap> &promise, const QList<QVariantMap
         if (!images.contains(identifier)) {
             QString captureError;
             const auto png = captureWindow(identifier, captureError);
-            const auto image = QImage::fromData(png, "PNG");
+            const auto image = readPreview(png);
             QVariantMap frame{{"windowAddress", validWindowAddress(address) ? address : QString()},
                               {"windowId", identifier}};
             if (image.isNull()) {
@@ -818,7 +843,8 @@ Backend::Backend(bool demo, QObject *parent) : QObject(parent), m_demo(demo)
         else
             inspectThread(next);
     });
-    m_framePool.setMaxThreadCount(4);
+    m_frameClock.start();
+    m_framePool.setMaxThreadCount(3);
     connect(&m_paneFrames, &QFutureWatcher<QVariantMap>::resultReadyAt,
             this, [this](int index) { publishFrames(m_paneFrames.resultAt(index)); });
     connect(&m_paneFrames, &QFutureWatcher<QVariantMap>::finished, this, [this] {
@@ -885,9 +911,8 @@ Backend::Backend(bool demo, QObject *parent) : QObject(parent), m_demo(demo)
     connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this] {
         m_settings.sync();
     });
-    auto *timer = new QTimer(this);
-    connect(timer, &QTimer::timeout, this, &Backend::refresh);
-    timer->start(2200);
+    connect(&m_scanTimer, &QTimer::timeout, this, &Backend::refresh);
+    m_scanTimer.start(2200);
     refresh();
 }
 
@@ -1681,8 +1706,18 @@ void Backend::run(Work work)
 
 void Backend::requestTerminalFrames(const QStringList &ids, const QString &view, const QStringList &missing)
 {
-    if (ids.isEmpty())
+    if (ids.isEmpty()) {
+        if (view == m_frameView) {
+            m_visibleFrames.clear();
+            m_pendingPaneFrames.clear();
+            m_pendingWindowFrames.clear();
+            if (m_windowFramesBusy)
+                m_windowFrames.cancel();
+            if (m_paneFramesBusy)
+                m_paneFrames.cancel();
+        }
         return;
+    }
     if (m_demo) {
         const QVariantMap demoFrames{
             {"demo-a", tr("\x1b[38;5;208m◆ Codex\x1b[0m  ~/work/api-service\n\n"
@@ -1766,10 +1801,19 @@ void Backend::startFrameRefresh()
         }
     }
     if (!m_windowFramesBusy && !m_pendingWindowFrames.isEmpty()) {
+        const auto now = m_frameClock.elapsed();
+        if (m_windowRefreshTimes.size() > 128)
+            m_windowRefreshTimes.removeIf([now](auto it) { return now - it.value() >= 3500; });
         const auto windows = targets(m_pendingWindowFrames);
-        if (!windows.isEmpty()) {
+        QList<QVariantMap> due;
+        for (const auto &node : windows) {
+            const auto last = m_windowRefreshTimes.constFind(node.value("id").toString());
+            if (last == m_windowRefreshTimes.cend() || now - last.value() >= 3500)
+                due.append(node);
+        }
+        if (!due.isEmpty()) {
             m_windowFramesBusy = true;
-            m_windowFrames.setFuture(QtConcurrent::run(captureWindowFrames, windows));
+            m_windowFrames.setFuture(QtConcurrent::run(captureWindowFrames, due));
         }
     }
 }
@@ -1778,6 +1822,8 @@ void Backend::publishFrames(const QVariantMap &frames)
 {
     QVariantMap updates;
     for (auto it = frames.cbegin(); it != frames.cend(); ++it) {
+        if (it.value().typeId() == QMetaType::QVariantMap)
+            m_windowRefreshTimes.insert(it.key(), m_frameClock.elapsed());
         if (!m_visibleFrames.contains(it.key()))
             continue;
         const auto previous = m_lastFrames.value(it.key());
@@ -1800,8 +1846,11 @@ void Backend::publishFrames(const QVariantMap &frames)
             m_lastFrames.insert(it.key(), it.value());
             m_frameOrder.removeAll(it.key());
             m_frameOrder.append(it.key());
-            if (m_frameOrder.size() > 64)
-                m_lastFrames.remove(m_frameOrder.takeFirst());
+            if (m_frameOrder.size() > 32) {
+                const auto expired = m_frameOrder.takeFirst();
+                m_lastFrames.remove(expired);
+                m_windowRefreshTimes.remove(expired);
+            }
             updates.insert(it.key(), it.value());
         }
     }
@@ -2161,7 +2210,93 @@ void Backend::openPane(const QString &id)
     });
 }
 
-void Backend::launchPrivate(const QString &directory, const QString &title)
+namespace {
+bool validModel(const QString &model)
+{
+    static const QRegularExpression identifier(R"(^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,159}$)");
+    return model.isEmpty() || identifier.match(model).hasMatch();
+}
+
+QVariantList codexModels(const QString &program, const QString &directory)
+{
+    QProcess process;
+    process.setWorkingDirectory(directory);
+    process.setStandardErrorFile(QProcess::nullDevice());
+    process.start(program, {"app-server", "--listen", "stdio://"});
+    QElapsedTimer timeout;
+    timeout.start();
+    if (!process.waitForStarted(1000))
+        return {};
+
+    const auto send = [&process](const QJsonObject &message) {
+        process.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
+    };
+    const auto receive = [&process, &timeout](int id) {
+        while (timeout.elapsed() < 5000) {
+            while (process.canReadLine()) {
+                const auto reply = QJsonDocument::fromJson(process.readLine()).object();
+                if (reply.value("id").toInt(-1) == id)
+                    return reply.value("result").toObject();
+            }
+            if (!process.waitForReadyRead(qMax(0, 5000 - static_cast<int>(timeout.elapsed())))
+                && !process.canReadLine())
+                break;
+        }
+        return QJsonObject{};
+    };
+
+    send({{"id", 1}, {"method", "initialize"}, {"params", QJsonObject{
+        {"clientInfo", QJsonObject{{"name", "relaygrid"}, {"version", "1.0"}}}}}});
+    QVariantList models;
+    if (!receive(1).isEmpty()) {
+        send({{"method", "initialized"}});
+        QString cursor;
+        int id = 2;
+        do {
+            QJsonObject params{{"includeHidden", false}, {"limit", 100}};
+            if (!cursor.isEmpty())
+                params.insert("cursor", cursor);
+            send({{"id", id}, {"method", "model/list"}, {"params", params}});
+            const auto result = receive(id++);
+            for (const auto &row : result.value("data").toArray()) {
+                const auto item = row.toObject();
+                const auto model = item.value("model").toString();
+                if (model.isEmpty() || !validModel(model) || item.value("hidden").toBool())
+                    continue;
+                const auto name = item.value("displayName").toString(model);
+                models.append(QVariantMap{{"label", name}, {"value", model}});
+            }
+            const auto next = result.value("nextCursor").toString();
+            if (next == cursor)
+                break;
+            cursor = next;
+        } while (!cursor.isEmpty() && timeout.elapsed() < 5000);
+    }
+    process.closeWriteChannel();
+    if (!process.waitForFinished(300) && process.state() != QProcess::NotRunning) {
+        process.kill();
+        process.waitForFinished(1000);
+    }
+    return models;
+}
+}
+
+void Backend::requestModels(int request, const QString &provider, const QString &directory)
+{
+    const auto program = m_demo || provider != "codex" ? QString{} : agentExecutable(provider);
+    const auto path = QDir::cleanPath(directory);
+    const auto dir = QDir::isAbsolutePath(path) && QFileInfo(path).isDir() ? path : QDir::homePath();
+    auto *watcher = new QFutureWatcher<QVariantList>(this);
+    connect(watcher, &QFutureWatcher<QVariantList>::finished, this, [this, watcher, request] {
+        emit modelsReady(request, watcher->result());
+        watcher->deleteLater();
+    });
+    watcher->setFuture(QtConcurrent::run([program, dir] {
+        return program.isEmpty() ? QVariantList{} : codexModels(program, dir);
+    }));
+}
+
+void Backend::launchPrivate(const QString &directory, const QString &title, const QString &model)
 {
     if (m_demo)
         return;
@@ -2178,15 +2313,22 @@ void Backend::launchPrivate(const QString &directory, const QString &title)
     }
     const auto name = sanitized(title).simplified().left(80);
     const auto tool = QCoreApplication::applicationFilePath();
-    run([codex, dir, runtime, name, tool] {
+    if (!validModel(model)) {
+        setMessage(tr("Enter a valid model ID."));
+        return;
+    }
+    run([codex, dir, runtime, name, tool, model] {
         const auto help = command(codex, {"exec", "--help"}, 1600);
         if (!help.ok || !help.output.contains("--ephemeral"))
             return failure(tr("This Codex version does not support private execution."));
         const auto session = "relay-private-" + QUuid::createUuid().toString(QUuid::Id128).left(8);
         const auto socket = QDir(runtime).filePath("relaygrid-private.sock");
-        const auto result = command("tmux", {"-S", socket, "-f", "/dev/null",
+        QStringList args{"-S", socket, "-f", "/dev/null",
             "start-server", ";", "set-option", "-g", "history-limit", "0", ";",
-            "new-session", "-d", "-s", session, "-c", dir, "--", "/usr/bin/env", tool, "--private-codex", codex}, 1600);
+            "new-session", "-d", "-s", session, "-c", dir, "--", "/usr/bin/env", tool, "--private-codex", codex};
+        if (!model.isEmpty())
+            args << model;
+        const auto result = command("tmux", args, 1600);
         if (!result.ok)
             return failure(tr("Could not start the private terminal. %1").arg(result.error));
         return QVariantMap{{"sessionStarted", session}, {"title", name},
@@ -2194,7 +2336,8 @@ void Backend::launchPrivate(const QString &directory, const QString &title)
     });
 }
 
-void Backend::launch(const QString &provider, const QString &directory, const QString &title)
+void Backend::launch(const QString &provider, const QString &directory, const QString &title,
+                     const QString &model)
 {
     if (m_demo)
         return;
@@ -2209,9 +2352,16 @@ void Backend::launch(const QString &provider, const QString &directory, const QS
         return;
     }
     const auto name = sanitized(title).simplified().left(80);
-    run([provider, program, dir, name] {
+    if (!validModel(model)) {
+        setMessage(tr("Enter a valid model ID."));
+        return;
+    }
+    run([provider, program, dir, name, model] {
         const auto session = QString("relay-%1-%2").arg(provider, QUuid::createUuid().toString(QUuid::Id128).left(8));
-        const auto result = command("tmux", {"new-session", "-d", "-s", session, "-c", dir, "--", "/usr/bin/env", program});
+        QStringList args{"new-session", "-d", "-s", session, "-c", dir, "--", "/usr/bin/env", program};
+        if (!model.isEmpty())
+            args << "--model" << model;
+        const auto result = command("tmux", args);
         if (!result.ok)
             return failure(tr("Could not start the agent. %1").arg(result.error));
         return QVariantMap{{"sessionStarted", session}, {"title", name},

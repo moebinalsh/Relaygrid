@@ -1,14 +1,16 @@
 # RelayGrid screenshot tour
 
-These screenshots use demo sessions and sample data. They were captured from the local development build on Linux.
+These screenshots use sample sessions from the Linux demo build. macOS builds from the same Qt Quick interface on `main`.
 
 [Back to the README](../README.md)
 
+![Animated tour of the graph, terminal wall, context handoff, approval review, and Circuit Board theme](images/relaygrid-tour.gif)
+
 ## Workspace
 
-### Graph and session terminal
+### Graph and live worker activity
 
-![Graph and session terminal](images/preview.png)
+![Graph and live worker activity](images/preview.png)
 
 ### Terminal wall
 
@@ -65,6 +67,10 @@ These screenshots use demo sessions and sample data. They were captured from the
 ### Theme picker
 
 ![Theme picker](images/theme.png)
+
+### Circuit Board theme
+
+![Circuit Board theme with green session cards and a grid backdrop](images/circuit-board.png)
 
 ### Layout options
 

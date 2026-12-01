@@ -432,6 +432,9 @@ void BackendTest::privateSession()
     QVERIFY(options.contains("memories.generate_memories=false"));
     QVERIFY(options.contains("sqlite_home=\"/run/user/demo/private/sqlite\""));
     QCOMPARE(options.last(), "-");
+    const auto selected = privateCodexArguments("/run/user/demo/private", "test-model");
+    QCOMPARE(selected.mid(selected.size() - 3), QStringList({"--model", "test-model", "-"}));
+    QCOMPARE(selected.first(selected.size() - 3), options.first(options.size() - 1));
 }
 
 void BackendTest::terminalInput()
@@ -921,6 +924,12 @@ void BackendTest::graphAndShortcuts()
         QTRY_VERIFY_WITH_TIMEOUT(popup->property("opened").toBool(), 2000);
         QVERIFY2(popup->property("height").toDouble() > 0, name);
         QVERIFY2(popup->property("height").toDouble() <= window->height(), name);
+        if (QString::fromLatin1(name) == "launch-agent" || QString::fromLatin1(name) == "private-agent") {
+            auto *model = findItem(findItem, window->contentItem(), "launch-model-picker");
+            QVERIFY(model);
+            QCOMPARE(model->property("currentValue").toString(), QString());
+            QVERIFY(model->property("count").toInt() >= 2);
+        }
         if (QString::fromLatin1(name) == "launch-agent") {
             auto *combo = findItem(findItem, window->contentItem(), "launch-provider");
             auto *title = findItem(findItem, window->contentItem(), "launch-title-field");

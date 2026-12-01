@@ -84,9 +84,9 @@ int printWaylandToplevels();
 
 int main(int argc, char **argv)
 {
-    if (argc == 3 && QByteArrayView(argv[1]) == "--private-codex") {
+    if ((argc == 3 || argc == 4) && QByteArrayView(argv[1]) == "--private-codex") {
         QCoreApplication app(argc, argv);
-        return runPrivateCodex(QString::fromLocal8Bit(argv[2]));
+        return runPrivateCodex(QString::fromLocal8Bit(argv[2]), argc == 4 ? QString::fromLocal8Bit(argv[3]) : QString{});
     }
 #ifdef Q_OS_MACOS
     configureMacToolPath();
@@ -129,8 +129,11 @@ int main(int argc, char **argv)
 
 #ifdef Q_OS_MACOS
     const auto refreshMotion = [&reduceMotion, &refreshTheme] {
-        reduceMotion = macReduceMotion();
-        refreshTheme();
+        const auto next = macReduceMotion();
+        if (reduceMotion != next) {
+            reduceMotion = next;
+            refreshTheme();
+        }
     };
 #else
     QProcess motion;
@@ -141,8 +144,11 @@ int main(int argc, char **argv)
         const auto enabled = setting.value("bool");
         const auto integer = setting.value("int");
         if (enabled.isBool() || integer.isDouble()) {
-            reduceMotion = enabled.isBool() ? !enabled.toBool() : integer.toInt() == 0;
-            refreshTheme();
+            const bool next = enabled.isBool() ? !enabled.toBool() : integer.toInt() == 0;
+            if (reduceMotion != next) {
+                reduceMotion = next;
+                refreshTheme();
+            }
         }
     });
     const auto refreshMotion = [&motion] {
@@ -152,6 +158,14 @@ int main(int argc, char **argv)
 #endif
     QObject::connect(&themeTimer, &QTimer::timeout, &app, refreshMotion);
     refreshMotion();
+    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &themeTimer, [&](Qt::ApplicationState state) {
+        const bool active = state == Qt::ApplicationActive;
+        themeTimer.start(active ? 2500 : 10000);
+        if (active) {
+            refreshTheme();
+            refreshMotion();
+        }
+    });
 
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
@@ -165,6 +179,14 @@ int main(int argc, char **argv)
         const bool workerPreview = arguments.contains("--worker-preview");
         if (arguments.contains("--terminal-preview"))
             window->setProperty("workspaceMode", 1);
+        if (arguments.contains("--approval-preview"))
+            QMetaObject::invokeMethod(window, "reviewApproval", Qt::QueuedConnection,
+                                      Q_ARG(QVariant, QVariant(QStringLiteral("demo-a"))));
+        if (arguments.contains("--appearance-preview"))
+            QMetaObject::invokeMethod(window, "selectTheme", Qt::QueuedConnection,
+                                      Q_ARG(QVariant, QVariant(QStringLiteral("circuit-board"))));
+        if (arguments.contains("--context-preview"))
+            window->setProperty("view", 1);
         if (arguments.contains("--private-preview")) {
             if (auto *popup = window->findChild<QObject *>("private-agent"))
                 QMetaObject::invokeMethod(popup, "open", Qt::QueuedConnection);

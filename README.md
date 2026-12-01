@@ -1,12 +1,35 @@
 # RelayGrid
 
-Created by **Moe Bin**.
+See your coding agents in one workspace. Follow their sessions live, move context between them, and review approvals as they come in.
 
-![RelayGrid Graph showing demo sessions and an active worker](docs/images/preview.png)
+[Watch the UI tour](#relaygrid-in-action) · [Install on Linux](#install-on-linux) · [Set up on macOS](#set-up-on-macos) · [Browse all screenshots](docs/SCREENSHOTS.md)
 
-[See the full screenshot tour](docs/SCREENSHOTS.md)
+![RelayGrid demo showing the session graph and a Codex worker's activity](docs/images/preview.png)
 
-RelayGrid is a native Qt Quick desktop tool for seeing local coding agents and handing context from one session to another. It scans your local processes for known agent CLIs, including Codex, Claude Code, OpenCode, Gemini CLI, Copilot CLI, Pi, Cursor Agent, Aider, Amp, Goose, Qwen Code, and Kiro CLI. The live indicator means the process exists.
+## RelayGrid in action
+
+![Animated tour of the RelayGrid graph, terminal wall, linked context, approval review, and Circuit Board theme](docs/images/relaygrid-tour.gif)
+
+The tour shows the live app in demo mode with sample sessions. Open **Graph** to see how your work is connected, then switch to **Terminals** to see what each agent is doing.
+
+| Session graph | Terminal wall |
+| --- | --- |
+| ![Linked agent cards and the Codex worker roster](docs/images/workers.png) | ![Multiple agent terminals tiled in one window](docs/images/terminal-preview.png) |
+| Group sessions by project or provider. Follow Codex workers from their parent session and inspect their activity. | Watch several tmux or Herdr panes at once. Select a pane to type, or jump back to its card. |
+
+| Context handoff | Approval review |
+| --- | --- |
+| ![Context draft between two linked sessions](docs/images/context.png) | ![An approval prompt open in RelayGrid](docs/images/approval-review.png) |
+| Capture recent pane output, edit the draft, and paste it into the next agent's terminal. Press Enter when you’re ready to send it. | See pending requests in the approval queue. Open a request to read the prompt and decide whether to allow it. |
+
+| Appearance | Private Codex |
+| --- | --- |
+| ![RelayGrid Graph using the Circuit Board theme](docs/images/circuit-board.png) | ![Private Codex launch dialog with a model selector](docs/images/private-preview.png) |
+| Choose a built-in theme, adjust the graph and terminal layout, and save an appearance profile. | Start a temporary Codex session with local history and memory off. |
+
+[Explore themes, layouts, keyboard controls, and more in the screenshot gallery.](docs/SCREENSHOTS.md)
+
+RelayGrid is a native Qt Quick app for Linux and macOS. It discovers local agent CLIs including Codex, Claude Code, OpenCode, Gemini CLI, Copilot CLI, Pi, Cursor Agent, Aider, Amp, Goose, Qwen Code, and Kiro CLI. The live indicator shows that the process is running.
 
 ## Install on Linux
 
@@ -16,13 +39,12 @@ From an authorized checkout of the repository, open a regular terminal in the Re
 bin/setup
 ```
 
-The interactive installer uses RelayGrid’s default amber and violet palette and animates the app icon and wordmark inside a compact frame that adapts to the terminal width. The frame includes the creator, version, and a short description. It detects your package manager and asks which optional tools to install. Use `bin/setup --color` to preview the colorful header when `NO_COLOR` is set. You can select both Codex and Claude Code, reuse your existing agents, or skip agent installation. Setup shows the package plan before requesting sudo and installs RelayGrid in `~/.local/bin` with a desktop launcher. Freshly installed agents need their own provider sign-in.
+The installer detects your package manager, shows the dependency plan before requesting sudo, and installs RelayGrid with a desktop launcher. You can install Codex or Claude Code, reuse existing agents, or skip agent installation.
 
-| Target | Setup path |
+| Target | Package manager |
 | --- | --- |
 | Omarchy and Arch-family systems | Pacman |
 | Debian 13 and Ubuntu 24.04 LTS | APT. Ubuntu needs the Universe repository enabled. |
-| macOS | Source port, native verification pending |
 
 You can also pass the choices on the command line. Each `--agent` option is independent.
 
@@ -36,7 +58,7 @@ Open **RelayGrid** from your desktop launcher or run `~/.local/bin/relaygrid`. R
 
 For an agent-assisted install, copy the [macOS setup prompt](docs/MAC_SETUP_PROMPT.md) into an agent running on the target Mac.
 
-The source port targets **macOS 14.4 or newer** on Apple Silicon or Intel. Build on the Mac you intend to use. The Linux test suite has been run, and the native build and desktop checks are pending. See [Qt’s macOS requirements](https://doc.qt.io/qt-6/macos.html) and [Homebrew’s installation requirements](https://docs.brew.sh/Installation). Prebuilt Homebrew packages may require a newer macOS version.
+Build from **the same `main` branch as Linux** to get the shared Graph, Terminal Wall, themes, context handoffs, and approval queue. The source target is **macOS 14.4 or newer** on Apple Silicon or Intel. Build on the Mac you intend to use. Native macOS verification is pending. See [Qt’s macOS requirements](https://doc.qt.io/qt-6/macos.html) and [Homebrew’s installation requirements](https://docs.brew.sh/Installation). Prebuilt Homebrew packages may require a newer macOS version.
 
 ### 1. Install the build tools
 
@@ -64,27 +86,18 @@ tmux -V
 
 Python 3 is required for `bin/test`. Install it with `brew install python` if `python3 --version` fails.
 
-### 2. Check out the Mac branch
+### 2. Check out RelayGrid
 
 Copy the private repository’s clone URL from GitHub. Replace `YOUR_PRIVATE_REPOSITORY_URL` in the next command and authenticate with an account that has access.
 
 ```bash
-git clone --branch macos-port "YOUR_PRIVATE_REPOSITORY_URL" RelayGrid
+git clone --branch main "YOUR_PRIVATE_REPOSITORY_URL" RelayGrid
 cd RelayGrid
 ```
 
-If you already have a checkout, use `git fetch origin` and `git switch macos-port`. If the branch only exists on the remote, use `git switch --track origin/macos-port` the first time.
+For an existing checkout, fetch and update `main`. Use a separate checkout if you have local work to preserve.
 
 ### 3. Build and open RelayGrid
-
-Check that this checkout includes the macOS target and Darwin build path before continuing.
-
-```bash
-git grep -n -F 'macx {' -- relaygrid.pro
-git grep -n -F 'Darwin)' -- bin/build
-```
-
-Both commands should show a match. If either command prints nothing, update to a revision that includes the macOS build integration.
 
 ```bash
 bin/build
@@ -217,6 +230,4 @@ env -u QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software 
 
 ## Credits
 
-RelayGrid was created by Moe Bin. The graph is inspired by [NodeTerm](https://github.com/eneskirca/nodeterm).
-
-The repository is in private development. The public release license is pending.
+Created by **Moe Bin**. RelayGrid is in private development. The public release license is pending.

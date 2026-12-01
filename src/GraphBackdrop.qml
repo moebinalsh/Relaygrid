@@ -9,15 +9,17 @@ Item {
     readonly property bool particles: aurora || relayParticles || theme.effect === "ember"
     readonly property bool flowing: animated && visible
         && (aurora || theme.effect === "blueprint")
-    property real phase: 0
+    property real seconds: 0
+    readonly property real phase: (seconds % (theme.effect === "blueprint" ? 5.9 : 7.1))
+        / (theme.effect === "blueprint" ? 5.9 : 7.1)
     clip: true
 
-    NumberAnimation on phase {
-        running: backdrop.flowing
-        from: 0
-        to: 1
-        duration: backdrop.theme.effect === "blueprint" ? 5900 : 7100
-        loops: Animation.Infinite
+    Timer {
+        interval: 40
+        repeat: true
+        running: backdrop.animated && backdrop.visible
+            && (backdrop.flowing || backdrop.particles)
+        onTriggered: backdrop.seconds = (Date.now() % 86400000) / 1000
     }
 
     Rectangle {
@@ -158,33 +160,6 @@ Item {
         }
     }
 
-    Rectangle {
-        id: sweep
-        visible: backdrop.animated && backdrop.theme.effect === "scanline"
-        width: parent.width
-        height: 82
-        y: -height
-        gradient: Gradient {
-            GradientStop { position: 0; color: "transparent" }
-            GradientStop { position: 0.55; color: Qt.alpha(backdrop.theme.accent, 0.055) }
-            GradientStop { position: 1; color: "transparent" }
-        }
-
-        SequentialAnimation {
-            running: sweep.visible && backdrop.visible
-            loops: Animation.Infinite
-            NumberAnimation {
-                target: sweep
-                property: "y"
-                from: -sweep.height
-                to: backdrop.height
-                duration: 3600
-                easing.type: Easing.InOutSine
-            }
-            PauseAnimation { duration: 2300 }
-        }
-    }
-
     Repeater {
         model: backdrop.animated && backdrop.particles ? (backdrop.aurora ? 30 : backdrop.relayParticles ? 20 : 12) : 0
         Rectangle {
@@ -196,8 +171,9 @@ Item {
                 : backdrop.width * ((index * 31 + 9) % 113) / 113
                     + (backdrop.aurora ? (progress - 0.5) * (38 + index % 5 * 11) : 0)
             color: index % 3 === 0 ? backdrop.theme.cyan : backdrop.theme.accent
-            property real drift: (index * 19 % 37) / 37
-            readonly property real progress: drift % 1
+            readonly property real cycle: backdrop.relayParticles ? 2.5 + (index * 127 % 2400) / 1000
+                : 6 + (index * 131 % 6200) / 1000
+            readonly property real progress: (backdrop.seconds / cycle + (index * 19 % 37) / 37) % 1
             y: backdrop.relayParticles ? Math.round(backdrop.height * ((index * 7 % 23) + 1) / 24)
                 : backdrop.height * (1 - progress)
             readonly property real brightness: backdrop.aurora
@@ -209,14 +185,6 @@ Item {
                 width: backdrop.relayParticles ? 12 : 4
                 height: 1
                 color: Qt.alpha(spark.color, 0.35)
-            }
-
-            NumberAnimation on drift {
-                from: (spark.index * 19 % 37) / 37
-                to: (spark.index * 19 % 37) / 37 + 1
-                duration: backdrop.relayParticles ? 2500 + (spark.index * 127 % 2400)
-                    : 6000 + (spark.index * 131 % 6200)
-                loops: Animation.Infinite
             }
         }
     }

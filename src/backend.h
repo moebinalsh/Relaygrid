@@ -1,6 +1,8 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QFutureWatcher>
+#include <QTimer>
 #include <QObject>
 #include <QSettings>
 #include <QSet>
@@ -67,10 +69,13 @@ public:
     Q_INVOKABLE void requestWindowPreviewPermission();
     Q_INVOKABLE void focusTerminal(const QString &id, const QString &address);
     Q_INVOKABLE void openPane(const QString &id);
-    Q_INVOKABLE void launchPrivate(const QString &directory, const QString &title);
-    Q_INVOKABLE void launch(const QString &provider, const QString &directory, const QString &title);
+    Q_INVOKABLE void requestModels(int request, const QString &provider, const QString &directory);
+    Q_INVOKABLE void launchPrivate(const QString &directory, const QString &title, const QString &model = {});
+    Q_INVOKABLE void launch(const QString &provider, const QString &directory, const QString &title,
+                            const QString &model = {});
 
 signals:
+    void modelsReady(int request, const QVariantList &models);
     void agentsChanged();
     void arrangementChanged();
     void demoWorkerChanged();
@@ -128,6 +133,7 @@ private:
     bool m_demoWorkerRunning = false;
     QString m_demoActivity;
     QVariantList m_codexUsage;
+    QTimer m_scanTimer;
     QFutureWatcher<QVariantMap> m_scan;
     QFutureWatcher<QVariantMap> m_action;
     QFutureWatcher<QVariantMap> m_activity;
@@ -137,6 +143,8 @@ private:
     QFutureWatcher<QVariantMap> m_windowFrames;
     QStringList m_visibleFrames;
     QString m_frameView;
+    QElapsedTimer m_frameClock;
+    QHash<QString, qint64> m_windowRefreshTimes;
     QStringList m_pendingPaneFrames;
     QStringList m_pendingWindowFrames;
     QVariantMap m_lastFrames;

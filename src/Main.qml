@@ -68,6 +68,8 @@ ApplicationWindow {
     readonly property color selection: activeTheme.selection
     readonly property color cyan: activeTheme.cyan
     readonly property color terminalBackground: activeTheme.terminal
+    readonly property bool foreground: app.active && app.visible && app.visibility !== Window.Minimized
+    readonly property bool updatingPreviews: foreground || backend.demo
     readonly property bool macOS: Qt.platform.os === "osx"
     readonly property int radius: 0
     property alias cardAppearance: preferences.cardAppearance
@@ -149,7 +151,7 @@ ApplicationWindow {
 
     property real approvalPhase: 0.5
     SequentialAnimation on approvalPhase {
-        running: app.visible && app.pendingApprovals.length > 0 && !app.reduceMotion
+        running: app.updatingPreviews && app.pendingApprovals.length > 0 && !app.reduceMotion
         loops: Animation.Infinite
         NumberAnimation { from: 0.5; to: 0; duration: 240; easing.type: Easing.OutCubic }
         PauseAnimation { duration: 440 }
@@ -933,12 +935,11 @@ ApplicationWindow {
         NumberAnimation { id: cameraY; target: app; property: "panY"; duration: 230; easing.type: Easing.OutCubic }
     }
 
-    NumberAnimation on signalPhase {
-        running: board.visible && (app.working || !!app.previewLinkFrom) && !app.reduceMotion
-        loops: Animation.Infinite
-        from: 0
-        to: 1
-        duration: 1650
+    Timer {
+        interval: 40
+        running: app.updatingPreviews && board.visible && (app.working || !!app.previewLinkFrom) && !app.reduceMotion
+        repeat: true
+        onTriggered: app.signalPhase = (Date.now() % 1650) / 1650
     }
     onSignalPhaseChanged: cables.requestPaint()
 
@@ -1368,16 +1369,17 @@ ApplicationWindow {
     Timer {
         interval: 3500
         repeat: true
-        running: app.view === 2 && !!app.agent(app.selected)?.kind && !backend.demo
+        running: app.updatingPreviews && app.view === 2 && !!app.agent(app.selected)?.kind && !backend.demo
         onTriggered: if (!backend.busy) backend.inspectThread(app.selected)
     }
 
     Timer {
-        interval: 1400
+        interval: 2000
         repeat: true
         triggeredOnStart: true
-        running: app.workspaceMode === 0 && app.view === 0 && !!app.selected
+        running: app.updatingPreviews && app.workspaceMode === 0 && app.view === 0 && !!app.selected
                  && !backend.demo && !app.agent(app.selected)?.kind && !app.agent(app.selected)?.pane
+        onRunningChanged: if (!running) backend.requestTerminalFrames([], "graph")
         onTriggered: backend.requestTerminalFrames([app.selected], "graph", app.standaloneFrame === undefined ? [app.selected] : [])
     }
 
@@ -1558,7 +1560,7 @@ ApplicationWindow {
                         RowLayout {
                             objectName: "header-sessions"
                             spacing: 5
-                            PixelBadge { role: "session"; ink: app.liveColor; animated: !app.reduceMotion && app.liveAgents.length > 0 }
+                            PixelBadge { role: "session"; ink: app.liveColor; animated: app.updatingPreviews && !app.reduceMotion && app.liveAgents.length > 0 }
                             Label {
                                 text: app.liveAgents.length === 1 ? qsTr("1 session") : qsTr("%1 sessions").arg(app.liveAgents.length)
                                 color: app.liveColor
@@ -1567,7 +1569,7 @@ ApplicationWindow {
                         RowLayout {
                             objectName: "header-workers"
                             spacing: 5
-                            PixelBadge { role: "worker"; ink: app.workerColor; animated: !app.reduceMotion && app.workerCount > 0 }
+                            PixelBadge { role: "worker"; ink: app.workerColor; animated: app.updatingPreviews && !app.reduceMotion && app.workerCount > 0 }
                             Label {
                                 text: app.workerCount === 1 ? qsTr("1 worker") : qsTr("%1 workers").arg(app.workerCount)
                                 color: app.workerColor
@@ -2112,7 +2114,7 @@ ApplicationWindow {
                     objectName: "graph-backdrop"
                     anchors.fill: parent
                     theme: app.activeTheme
-                    animated: app.visible && board.visible && preferences.backgroundMotion
+                    animated: app.updatingPreviews && board.visible && preferences.backgroundMotion && !app.reduceMotion
                 }
 
                 Canvas {
@@ -3238,7 +3240,7 @@ ApplicationWindow {
                                         PixelBadge {
                                             role: "worker"
                                             ink: app.workerColor
-                                            animated: workerRow.modelData.workerState === "working" && !app.reduceMotion
+                                            animated: app.updatingPreviews && workerRow.modelData.workerState === "working" && !app.reduceMotion
                                         }
                                         Label {
                                             Layout.fillWidth: true
@@ -3588,7 +3590,7 @@ ApplicationWindow {
             padding: 4
             contentItem: ListView {
                 clip: true
-                implicitHeight: contentHeight
+                implicitHeight: Math.min(230, contentHeight)
                 model: picker.delegateModel
                 currentIndex: picker.highlightedIndex
             }
@@ -3976,6 +3978,81 @@ ApplicationWindow {
         }
     }
 
+    component LaunchModelPicker: ColumnLayout {
+        id: modelField
+        property string provider
+        property string projectDirectory
+        property string lastDirectory
+        property int requestId
+        property color fieldAccent: app.accent
+        property color fieldFill: app.workspace
+        property color fieldEdge: app.line
+        property bool loading: false
+        property var available: []
+        readonly property string modelId: options.currentValue === "@manual"
+            ? manualModel.text.trim() : String(options.currentValue || "")
+
+        Layout.fillWidth: true
+        spacing: 6
+
+        function refresh() {
+            lastDirectory = projectDirectory
+            options.currentIndex = 0
+            manualModel.clear()
+            available = []
+            loading = provider === "codex"
+            if (loading) {
+                requestId += 2
+                backend.requestModels(requestId, provider, projectDirectory.trim())
+            }
+        }
+
+        Connections {
+            target: backend
+            function onModelsReady(request, models) {
+                if (request !== modelField.requestId || modelField.provider !== "codex")
+                    return
+                modelField.loading = false
+                const previous = options.currentValue
+                modelField.available = models
+                options.currentIndex = previous === "@manual" ? options.count - 1 : 0
+            }
+        }
+
+        Label { text: qsTr("Model"); color: app.muted }
+        BulkPicker {
+            id: options
+            objectName: "launch-model-picker"
+            Accessible.name: qsTr("Model")
+            background: Rectangle {
+                color: options.hovered ? app.surface : modelField.fieldFill
+                border.color: options.activeFocus || options.popup.visible ? modelField.fieldAccent : modelField.fieldEdge
+                radius: app.radius
+            }
+            model: [{ label: qsTr("Provider default"), value: "" }]
+                .concat(modelField.available, [{ label: qsTr("Enter model ID…"), value: "@manual" }])
+        }
+        PanelField {
+            id: manualModel
+            Layout.fillWidth: true
+            visible: options.currentValue === "@manual"
+            Accessible.name: qsTr("Model ID")
+            fieldAccent: modelField.fieldAccent
+            fieldFill: modelField.fieldFill
+            fieldEdge: modelField.fieldEdge
+            maximumLength: 160
+            placeholderText: qsTr("Model ID from your provider")
+        }
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: app.muted
+            text: modelField.loading ? qsTr("Loading models from Codex…")
+                : modelField.available.length ? qsTr("Codex confirms access when you use a model.")
+                : qsTr("Use your provider’s default or enter a model ID available to your account.")
+        }
+    }
+
     PanelDialog {
         id: privateDialog
         objectName: "private-agent"
@@ -3990,10 +4067,11 @@ ApplicationWindow {
         standardButtons: Dialog.Ok | Dialog.Cancel
         onOpened: {
             standardButton(Dialog.Ok).text = qsTr("Start private")
+            privateModel.refresh()
             privateTitle.clear()
             privateTitle.forceActiveFocus()
         }
-        onAccepted: backend.launchPrivate(privateDirectory.text.trim(), privateTitle.text)
+        onAccepted: backend.launchPrivate(privateDirectory.text.trim(), privateTitle.text, privateModel.modelId)
         contentItem: ColumnLayout {
             spacing: 10
             Rectangle {
@@ -4034,7 +4112,19 @@ ApplicationWindow {
                 fieldAccent: privateDialog.dialogAccent
                 fieldEdge: privateDialog.dialogEdge
                 placeholderText: qsTr("Absolute path, optional")
-                onAccepted: privateDialog.accept()
+                onEditingFinished: {
+                    if (privateDialog.opened && privateModel.projectDirectory !== privateModel.lastDirectory)
+                        privateModel.refresh()
+                }
+            }
+            LaunchModelPicker {
+                id: privateModel
+                provider: "codex"
+                projectDirectory: privateDirectory.text
+                requestId: 1
+                fieldAccent: privateDialog.dialogAccent
+                fieldFill: privateDialog.dialogFill
+                fieldEdge: privateDialog.dialogEdge
             }
         }
     }
@@ -4047,9 +4137,10 @@ ApplicationWindow {
         title: qsTr("New agent")
         pixelIcon: "agent"
         standardButtons: Dialog.Ok | Dialog.Cancel
-        onAccepted: backend.launch(providerPicker.currentValue, directory.text.trim(), launchTitle.text)
+        onAccepted: backend.launch(providerPicker.currentValue, directory.text.trim(), launchTitle.text, launchModel.modelId)
         onOpened: {
             standardButton(Dialog.Ok).text = qsTr("Start agent")
+            launchModel.refresh()
             launchTitle.clear()
             providerPicker.forceActiveFocus()
         }
@@ -4059,6 +4150,7 @@ ApplicationWindow {
             ComboBox {
                 id: providerPicker
                 objectName: "launch-provider"
+                onActivated: launchModel.refresh()
                 Layout.fillWidth: true
                 textRole: "name"
                 valueRole: "id"
@@ -4138,6 +4230,15 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 placeholderText: qsTr("Absolute path, optional")
                 selectByMouse: true
+                onEditingFinished: {
+                    if (launchDialog.opened && launchModel.projectDirectory !== launchModel.lastDirectory)
+                        launchModel.refresh()
+                }
+            }
+            LaunchModelPicker {
+                id: launchModel
+                provider: String(providerPicker.currentValue || "")
+                projectDirectory: directory.text
             }
         }
     }

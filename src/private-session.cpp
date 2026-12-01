@@ -21,9 +21,9 @@ QString quoted(QString value)
 }
 }
 
-QStringList privateCodexArguments(const QString &runtimeDirectory)
+QStringList privateCodexArguments(const QString &runtimeDirectory, const QString &model)
 {
-    return {"exec", "--ephemeral", "--skip-git-repo-check", "--color", "never",
+    QStringList args{"exec", "--ephemeral", "--skip-git-repo-check", "--color", "never",
             "--disable", "memories", "--disable", "hooks", "--disable", "multi_agent",
             "--disable", "multi_agent_v2",
             "-c", "history.persistence=\"none\"",
@@ -31,7 +31,11 @@ QStringList privateCodexArguments(const QString &runtimeDirectory)
             "-c", "analytics.enabled=false", "-c", "otel.log_user_prompt=false",
             "-c", "otel.metrics_exporter=\"none\"", "-c", "otel.trace_exporter=\"none\"",
             "-c", "log_dir=" + quoted(runtimeDirectory + "/log"),
-            "-c", "sqlite_home=" + quoted(runtimeDirectory + "/sqlite"), "-"};
+            "-c", "sqlite_home=" + quoted(runtimeDirectory + "/sqlite")};
+    if (!model.isEmpty())
+        args << "--model" << model;
+    args << "-";
+    return args;
 }
 
 QString privateRuntimeDirectory()
@@ -50,7 +54,7 @@ QString privateRuntimeDirectory()
 #endif
 }
 
-int runPrivateCodex(const QString &program)
+int runPrivateCodex(const QString &program, const QString &model)
 {
     QTextStream input(stdin, QIODevice::ReadOnly);
     QTextStream output(stdout, QIODevice::WriteOnly);
@@ -68,7 +72,7 @@ int runPrivateCodex(const QString &program)
 
     output << "\x1b[1;35m  ◈ PRIVATE CODEX  /  LOCAL HISTORY OFF  /  MEMORY OFF\x1b[0m\n"
               "  Type a prompt or /exit. Recent turns stay in this session's RAM.\n\n" << Qt::flush;
-    const auto arguments = privateCodexArguments(scratch.path());
+    const auto arguments = privateCodexArguments(scratch.path(), model);
     auto environment = QProcessEnvironment::systemEnvironment();
     environment.insert("RUST_LOG", "off");
     QString history;

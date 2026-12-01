@@ -134,7 +134,7 @@ Item {
     }
 
     function refresh() {
-        if (!visible || !grid.width || !slots.count)
+        if (!visible || !shell.updatingPreviews || !grid.width || !slots.count)
             return
         const offset = Math.max(0, grid.contentY - grid.originY)
         const first = Math.floor(offset / grid.cellHeight) * columns
@@ -143,16 +143,6 @@ Item {
         for (let i = first; i < last; ++i) {
             if (!grid.itemAtIndex(i)?.liveInput)
                 ids.push(slots.get(i).nodeKey)
-        }
-        // Keep previously captured frames when delegates leave the viewport.
-        const nearbyStarts = Math.max(0, first - columns)
-        const nearbyEnds = Math.min(slots.count, last + columns)
-        for (let i = nearbyStarts; i < nearbyEnds; ++i) {
-            if (i >= first && i < last)
-                continue
-            const id = slots.get(i).nodeKey
-            if (frames[id] === undefined)
-                ids.push(id)
         }
         backend.requestTerminalFrames(ids, "wall", ids.filter(id => frames[id] === undefined))
     }
@@ -176,7 +166,7 @@ Item {
                 return
             const changed = Object.keys(result)
             const changedIds = new Set(changed)
-            const retained = wall.frameOrder.filter(id => !changedIds.has(id)).concat(changed).slice(-64)
+            const retained = wall.frameOrder.filter(id => !changedIds.has(id)).concat(changed).slice(-32)
             const updated = ({})
             for (const id of retained)
                 updated[id] = changedIds.has(id) ? result[id] : wall.frames[id]
@@ -186,10 +176,11 @@ Item {
     }
 
     Timer {
-        interval: 1000
-        running: wall.visible && slots.count > 0
+        interval: 1250
+        running: wall.visible && wall.shell.updatingPreviews && slots.count > 0
         repeat: true
         triggeredOnStart: true
+        onRunningChanged: if (!running) backend.requestTerminalFrames([], "wall")
         onTriggered: wall.refresh()
     }
 

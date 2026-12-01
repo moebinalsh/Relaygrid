@@ -69,7 +69,7 @@ Rectangle {
             Timer {
                 interval: badge.active ? 140 : 700
                 repeat: true
-                running: signal.frames.length > 1 && badge.visible && !badge.shell.reduceMotion
+                running: signal.frames.length > 1 && badge.visible && badge.shell.updatingPreviews && !badge.shell.reduceMotion
                 onTriggered: signal.frame = (signal.frame + 1) % (badge.activity === "idle" ? 5 : signal.frames.length)
             }
 

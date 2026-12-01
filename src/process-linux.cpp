@@ -23,7 +23,7 @@ QString processPath(int pid)
 QList<int> ownedProcessIds()
 {
     QList<int> pids;
-    const auto entries = QDir("/proc").entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    const auto entries = QDir("/proc").entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Unsorted);
     for (const auto &entry : entries) {
         bool numeric;
         const int pid = entry.toInt(&numeric);
@@ -35,7 +35,8 @@ QList<int> ownedProcessIds()
 
 bool isOwnedProcess(int pid)
 {
-    return QFileInfo(processPath(pid)).ownerId() == getuid();
+    static const auto uid = getuid();
+    return QFileInfo(processPath(pid)).ownerId() == uid;
 }
 
 ProcessStamp processStamp(int pid)
