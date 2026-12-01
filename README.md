@@ -1,58 +1,82 @@
 # RelayGrid
 
-See your coding agents in one workspace. Follow their sessions live, move context between them, and review approvals as they come in.
+Open coding-agent terminals, start new sessions, and share context between them from one desktop app.
 
-[Watch the UI tour](#relaygrid-in-action) · [Install on Linux](#install-on-linux) · [Set up on macOS](#set-up-on-macos) · [Browse all screenshots](docs/SCREENSHOTS.md)
-
-![RelayGrid demo showing the session graph and a Codex worker's activity](docs/images/preview.png)
+[Install on Linux](#install-on-linux) · [Set up on macOS](#set-up-on-macos) · [Watch the UI tour](docs/SCREENSHOTS.md)
 
 ## RelayGrid in action
 
-![Animated tour of the RelayGrid graph, terminal wall, linked context, approval review, and Circuit Board theme](docs/images/relaygrid-tour.gif)
+### Work inside your agent terminals
 
-The tour shows the live app in demo mode with sample sessions. Open **Graph** to see how your work is connected, then switch to **Terminals** to see what each agent is doing.
+Open **Terminals** to watch several agents side by side. Select a tmux or Herdr tile to type directly into its live pane. In **Graph**, select a session card to open its terminal alongside the session map.
 
-| Session graph | Terminal wall |
-| --- | --- |
-| ![Linked agent cards and the Codex worker roster](docs/images/workers.png) | ![Multiple agent terminals tiled in one window](docs/images/terminal-preview.png) |
-| Group sessions by project or provider. Follow Codex workers from their parent session and inspect their activity. | Watch several tmux or Herdr panes at once. Select a pane to type, or jump back to its card. |
+[![RelayGrid Terminal Wall with Codex, Claude Code, and OpenCode panes](docs/images/readme-terminal.webp)](docs/images/terminal-preview.png)
 
-| Context handoff | Approval review |
-| --- | --- |
-| ![Context draft between two linked sessions](docs/images/context.png) | ![An approval prompt open in RelayGrid](docs/images/approval-review.png) |
-| Capture recent pane output, edit the draft, and paste it into the next agent's terminal. Press Enter when you’re ready to send it. | See pending requests in the approval queue. Open a request to read the prompt and decide whether to allow it. |
+### Start a session from the app
 
-| Appearance | Private Codex |
-| --- | --- |
-| ![RelayGrid Graph using the Circuit Board theme](docs/images/circuit-board.png) | ![Private Codex launch dialog with a model selector](docs/images/private-preview.png) |
-| Choose a built-in theme, adjust the graph and terminal layout, and save an appearance profile. | Start a temporary Codex session with local history and memory off. |
+Choose **New Agent** or press **Alt+N** on Linux. Pick an installed provider and optionally set a title and an absolute project directory. RelayGrid launches the CLI in tmux and opens its embedded terminal. The session keeps running if you close RelayGrid.
 
-[Explore themes, layouts, keyboard controls, and more in the screenshot gallery.](docs/SCREENSHOTS.md)
+[![New agent dialog with provider, session title, project directory, and Start agent controls](docs/images/readme-launch.webp)](docs/images/launch-agent.png)
+
+### Link sessions and pass context
+
+On **Graph**, drag from the source card’s **+** to the destination card’s input dot. Open **Context** on the destination and select an incoming link. Pull recent output from a tmux or Herdr source, or add your own notes. Review the draft, paste it into the destination, then press Enter in that terminal when you’re ready to send. **Copy context** works with standalone terminals, too.
+
+[![An orange link from Codex Implementation to Claude Code Documentation beside the editable context draft](docs/images/readme-context.webp)](docs/images/context.png)
+
+The images use sample sessions from the Linux demo. The screenshot tour also covers worker activity, approvals, and themes. [Browse the screenshot tour](docs/SCREENSHOTS.md).
 
 RelayGrid is a native Qt Quick app for Linux and macOS. It discovers local agent CLIs including Codex, Claude Code, OpenCode, Gemini CLI, Copilot CLI, Pi, Cursor Agent, Aider, Amp, Goose, Qwen Code, and Kiro CLI. The live indicator shows that the process is running.
 
 ## Install on Linux
 
-From an authorized checkout of the repository, open a regular terminal in the RelayGrid directory and run:
+| Distribution | Before you start |
+| --- | --- |
+| Omarchy and Arch-family systems | Use an up-to-date Pacman system. |
+| Debian 13 or newer | Use the standard APT repositories. |
+| Ubuntu 24.04 LTS | Enable [Universe](https://help.ubuntu.com/community/Repositories/Ubuntu) in Software & Updates, or run `sudo add-apt-repository universe`. |
+
+### 1. Get the source
+
+Use a regular terminal as your desktop user. If you already have a checkout, open its RelayGrid directory and continue to step 2. To clone it, use Git and authenticate with a GitHub account that has access to the private repository.
+
+```bash
+git clone --branch main https://github.com/moebinalsh/relaygrid.git
+cd relaygrid
+```
+
+### 2. Run setup
 
 ```bash
 bin/setup
 ```
 
-The installer detects your package manager, shows the dependency plan before requesting sudo, and installs RelayGrid with a desktop launcher. You can install Codex or Claude Code, reuse existing agents, or skip agent installation.
+Choose whether to install Codex or Claude Code. Setup reuses either CLI if it already finds it on your PATH. Choose **yes** for tmux if you want to start sessions from RelayGrid and type into their embedded terminals. Setup shows the plan before requesting sudo for missing system packages, then builds the app, installs it into `~/.local/bin`, and adds a desktop launcher. Run any newly installed CLI once to finish signing in to its provider.
 
-| Target | Package manager |
+For unattended setup, pick a command that matches what you want to install.
+
+| Install | Command |
 | --- | --- |
-| Omarchy and Arch-family systems | Pacman |
-| Debian 13 and Ubuntu 24.04 LTS | APT. Ubuntu needs the Universe repository enabled. |
+| RelayGrid only | `bin/setup --yes` |
+| RelayGrid and tmux, using your existing agents | `bin/setup --yes --tmux` |
+| RelayGrid, tmux, Codex, and Claude Code | `bin/setup --yes --tmux --agent codex --agent claude` |
 
-You can also pass the choices on the command line. Each `--agent` option is independent.
+### 3. Open RelayGrid
+
+Launch **RelayGrid** from your desktop app menu or run `~/.local/bin/relaygrid`. To check the interface without a provider account, open the sample workspace.
 
 ```bash
-bin/setup --yes --agent codex --agent claude --tmux
+~/.local/bin/relaygrid --demo
 ```
 
-Open **RelayGrid** from your desktop launcher or run `~/.local/bin/relaygrid`. Run `bin/setup` again after updating the checkout to rebuild and reinstall.
+For a real session, open RelayGrid normally and choose **New Agent**, or start an existing CLI in its usual terminal and find its card on **Graph**.
+
+### Update and troubleshoot
+
+- **Update from source.** Fast-forward a clean `main` checkout with `git pull --ff-only`, then rerun `bin/setup` to rebuild and reinstall.
+- **APT cannot find Qt packages on Ubuntu.** Check that Universe is enabled, then rerun setup. Setup refreshes the APT package lists before installing missing dependencies.
+- **A provider is missing from New Agent.** Check that its CLI and tmux are installed. If the CLI needs a custom PATH, launch `~/.local/bin/relaygrid` from the shell where that CLI is available.
+- **A terminal opens as a preview.** For input inside RelayGrid, start the agent through **New Agent** or run it in an existing tmux or Herdr pane. Use **Open ↗** to focus a matched standalone window.
 
 ## Set up on macOS
 
