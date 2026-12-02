@@ -68,7 +68,7 @@ Choose whether to install Codex or Claude Code. Setup reuses either CLI if it al
 
 ### 3. Open RelayGrid
 
-Launch **RelayGrid** from your desktop app menu or run `~/.local/bin/relaygrid`. To check the interface without a provider account, open the sample workspace.
+On Omarchy, setup adds **Super+Alt+R** to open or focus RelayGrid. If that shortcut is already assigned, setup keeps the existing binding. You can also launch **RelayGrid** from your desktop app menu or run `~/.local/bin/relaygrid`. To check the interface without a provider account, open the sample workspace.
 
 ```bash
 ~/.local/bin/relaygrid --demo
