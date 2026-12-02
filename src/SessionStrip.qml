@@ -17,6 +17,7 @@ Rectangle {
         project: node.project || "",
         directory: node.cwd || "",
         provider: node.provider || "",
+        avatar: node.avatar,
         privateSession: !!node.privateSession,
         worker: node.kind === "worker"
     })))
@@ -125,6 +126,8 @@ Rectangle {
                         height: 32
                         leftPadding: 8
                         rightPadding: 8
+                        topPadding: 2
+                        bottomPadding: 2
                         toggle: true
                         selected: strip.shell.selected === node.id
                         Accessible.name: node.privateSession ? qsTr("Private session, %1").arg(node.title) : node.title
@@ -149,7 +152,16 @@ Rectangle {
                                     font.pixelSize: 10
                                 }
                             }
+                            AgentAvatar {
+                                shell: strip.shell
+                                visible: tab.node.avatar !== undefined
+                                character: tab.node.avatar ?? 0
+                                Layout.preferredWidth: 22
+                                Layout.preferredHeight: 22
+                                Layout.alignment: Qt.AlignVCenter
+                            }
                             PixelBadge {
+                                visible: tab.node.avatar === undefined
                                 provider: tab.node.provider
                                 role: tab.node.worker ? "worker" : "session"
                                 ink: tab.node.privateSession ? strip.shell.privacyColor : strip.shell.cyan
@@ -163,6 +175,8 @@ Rectangle {
                                     id: title
                                     Layout.fillWidth: true
                                     text: (tab.node.privateSession ? "◈ " : "") + tab.node.title
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
                                     textFormat: Text.PlainText
                                     font.family: strip.shell.mono
                                     font.pixelSize: 12
@@ -174,6 +188,8 @@ Rectangle {
                                     visible: !!tab.modelData.subtitle
                                     Layout.fillWidth: true
                                     text: tab.modelData.subtitle
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
                                     textFormat: Text.PlainText
                                     font.family: strip.shell.mono
                                     font.pixelSize: 9

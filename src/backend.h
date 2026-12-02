@@ -72,7 +72,8 @@ public:
     Q_INVOKABLE void requestModels(int request, const QString &provider, const QString &directory);
     Q_INVOKABLE void launchPrivate(const QString &directory, const QString &title, const QString &model = {});
     Q_INVOKABLE void launch(const QString &provider, const QString &directory, const QString &title,
-                            const QString &model = {});
+                            const QString &model = {}, int avatar = -1, const QString &context = {},
+                            const QString &source = {});
 
 signals:
     void modelsReady(int request, const QVariantList &models);
@@ -83,6 +84,7 @@ signals:
     void usageChanged();
     void messageChanged();
     void busyChanged();
+    void savedLaunchAccepted();
     void sessionStarted(const QString &id);
     void terminalFramesReady(const QVariantMap &frames);
     void paneHistoryLoaded(const QString &id, const QString &text);
@@ -125,8 +127,8 @@ private:
     bool m_scanQueued = false;
     QVariantMap m_previousLayout;
     QString m_message;
-    QString m_pendingSession;
-    QString m_pendingTitle;
+    QVariantMap m_pendingLaunches;
+    QVariantMap m_sessionAvatars;
     bool m_demo;
     bool m_actionBusy = false;
     bool m_activityBusy = false;

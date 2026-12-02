@@ -498,9 +498,15 @@ Item {
                                         font.bold: true
                                     }
                                 }
+                                AgentAvatar {
+                                    shell: wall.shell
+                                    visible: tile.node?.avatar !== undefined
+                                    character: tile.node?.avatar ?? 0
+                                    size: 30
+                                }
                                 PixelBadge {
                                     provider: tile.node?.provider || ""
-                                    visible: provider.length > 0
+                                    visible: tile.node?.avatar === undefined && provider.length > 0
                                     ink: wall.shell.cyan
                                 }
                                 ColumnLayout {

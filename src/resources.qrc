@@ -4,6 +4,7 @@
         <file>TerminalWall.qml</file>
         <file>WheelMomentum.qml</file>
         <file>PixelBadge.qml</file>
+        <file>AgentAvatar.qml</file>
         <file>ActivityBadge.qml</file>
         <file>ApprovalButton.qml</file>
         <file>ApprovalGlow.qml</file>

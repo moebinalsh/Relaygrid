@@ -368,6 +368,11 @@ CommandResult readHerdrPane(const QVariantMap &node, const QString &pane, const 
     return result;
 }
 
+QString shellQuote(QString value)
+{
+    return "'" + value.replace("'", "'\\''") + "'";
+}
+
 QString sanitized(QString value)
 {
     static const QRegularExpression escape(
@@ -825,8 +830,9 @@ Backend::Backend(bool demo, QObject *parent) : QObject(parent), m_demo(demo)
         if (result.contains("context"))
             emit captured(result.value("source").toString(), result.value("context").toString());
         if (result.contains("sessionStarted")) {
-            m_pendingSession = result.value("sessionStarted").toString();
-            m_pendingTitle = result.value("title").toString();
+            m_pendingLaunches.insert(result.value("sessionStarted").toString(), result);
+            if (result.contains("avatar"))
+                emit savedLaunchAccepted();
             QTimer::singleShot(350, this, &Backend::refresh);
         }
         if (result.value("refresh").toBool())
@@ -902,6 +908,7 @@ Backend::Backend(bool demo, QObject *parent) : QObject(parent), m_demo(demo)
     const auto hiddenWorkers = m_settings.value("hiddenWorkers").toStringList();
     m_hiddenWorkers = QSet<QString>(hiddenWorkers.cbegin(), hiddenWorkers.cend());
     m_titles = m_settings.value("titles").toMap();
+    m_sessionAvatars = m_settings.value("sessionAvatars").toMap();
     m_tracked = m_settings.value("tracked").toMap();
     m_wires = m_settings.value("wires").toList();
     m_contextDrafts = m_settings.value("contextDrafts").toMap();
@@ -1170,19 +1177,26 @@ void Backend::applyDiscovery(QVariantList result)
         entry.insert("y", position[1]);
         item = entry;
     }
-    QString started;
+    QList<QPair<QString, QVariantMap>> started;
     for (auto &item : result) {
         auto node = item.toMap();
         const auto id = node.value("id").toString();
-        if (!m_pendingSession.isEmpty() && node.value("tmuxSessionName").toString() == m_pendingSession) {
-            started = id;
-            m_pendingSession.clear();
-            if (!m_pendingTitle.isEmpty()) {
-                m_titles.insert(id, m_pendingTitle);
-                m_pendingTitle.clear();
+        const auto session = node.value("tmuxSessionName").toString();
+        const auto launch = m_pendingLaunches.take(session).toMap();
+        if (!launch.isEmpty()) {
+            started.append({id, launch});
+            const auto title = launch.value("title").toString();
+            if (!title.isEmpty()) {
+                m_titles.insert(id, title);
+                updated = true;
+            }
+            if (launch.contains("avatar")) {
+                m_sessionAvatars.insert(session, launch.value("avatar"));
                 updated = true;
             }
         }
+        if (!node.value("privateSession").toBool() && m_sessionAvatars.contains(session))
+            node.insert("avatar", m_sessionAvatars.value(session));
         node.insert("title", m_titles.value(id).toString());
         item = node;
     }
@@ -1192,8 +1206,12 @@ void Backend::applyDiscovery(QVariantList result)
         m_agents = result;
         emit agentsChanged();
     }
-    if (!started.isEmpty())
-        emit sessionStarted(started);
+    for (const auto &[id, launch] : started) {
+        const auto source = launch.value("source").toString();
+        if (!source.isEmpty())
+            link(source, id);
+        emit sessionStarted(id);
+    }
 }
 
 QVariantMap Backend::agent(const QString &id) const
@@ -1674,6 +1692,7 @@ void Backend::saveGraph()
         m_settings.setValue("positions", positions);
         m_settings.setValue("hiddenWorkers", QStringList(m_hiddenWorkers.cbegin(), m_hiddenWorkers.cend()));
         m_settings.setValue("titles", titles);
+        m_settings.setValue("sessionAvatars", m_sessionAvatars);
         m_settings.setValue("tracked", m_tracked);
         m_settings.setValue("wires", m_wires);
         m_settings.setValue("contextDrafts", m_contextDrafts);
@@ -2011,6 +2030,18 @@ void Backend::pasteInto(const QVariantMap &destination, QString payload)
     run([destination, pane, payload] {
         if (!isSameProcess(destination, true))
             return failure(tr("The destination agent is no longer in the pane foreground."));
+        if (destination.contains("avatar") && destination.value("transport") == "tmux") {
+            const auto identity = tmuxCommand(destination, {"display-message", "-p", "-t", pane,
+                "#{session_name}\t#{pane_pid}\t#{pane_tty}"}, 750);
+            const auto fields = identity.output.trimmed().split('\t');
+            const auto pid = destination.value("pid").toInt();
+            const auto tty = processInfo(pid).tty;
+            if (!identity.ok || fields.size() != 3 || fields[0] != destination.value("tmuxSessionName").toString()
+                    || (fields[1].toInt() != pid && (tty.isEmpty() || fields[2] != tty))
+                    || !isSameProcess(destination, true)) {
+                return failure(tr("The saved agent no longer owns that tmux pane."));
+            }
+        }
         const auto result = destination.value("transport") == "herdr"
             ? command("herdr", {"pane", "send-text", pane, payload}, 1800, herdrEnvironment(destination))
             : tmuxCommand(destination, {"send-keys", "-t", pane, "-l", "--", payload});
@@ -2171,20 +2202,17 @@ void Backend::openPane(const QString &id)
         const auto executable = QStandardPaths::findExecutable(program);
         if (executable.isEmpty())
             return failure(tr("The terminal multiplexer is no longer available."));
-        const auto quote = [](QString value) {
-            return "'" + value.replace("'", "'\\''") + "'";
-        };
         QTemporaryFile launcher(QDir::tempPath() + "/RelayGrid-XXXXXX.command");
         if (!launcher.open() || !launcher.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner))
             return failure(tr("Could not prepare a Terminal launcher."));
         QString script = "#!/bin/sh\n/bin/rm -f \"$0\"\n";
         for (const auto &name : {"HERDR_SOCKET_PATH", "HERDR_SESSION"}) {
             if (environment.contains(name))
-                script += QString("export %1=%2\n").arg(name, quote(environment.value(name)));
+                script += QString("export %1=%2\n").arg(name, shellQuote(environment.value(name)));
         }
-        script += "exec " + quote(executable);
+        script += "exec " + shellQuote(executable);
         for (const auto &argument : arguments)
-            script += " " + quote(argument);
+            script += " " + shellQuote(argument);
         script += '\n';
         const auto data = script.toUtf8();
         if (launcher.write(data) != data.size() || !launcher.flush())
@@ -2337,7 +2365,7 @@ void Backend::launchPrivate(const QString &directory, const QString &title, cons
 }
 
 void Backend::launch(const QString &provider, const QString &directory, const QString &title,
-                     const QString &model)
+                     const QString &model, int avatar, const QString &context, const QString &source)
 {
     if (m_demo)
         return;
@@ -2356,15 +2384,44 @@ void Backend::launch(const QString &provider, const QString &directory, const QS
         setMessage(tr("Enter a valid model ID."));
         return;
     }
-    run([provider, program, dir, name, model] {
+    auto startupContext = sanitized(context.left(10000));
+    QStringList arguments;
+    if (!model.isEmpty())
+        arguments << "--model" << model;
+    if (!startupContext.isEmpty()) {
+        if (provider == "opencode") {
+            arguments << ("--prompt=" + startupContext);
+        } else if (provider == "gemini") {
+            arguments << ("--prompt-interactive=" + startupContext);
+        } else if (provider == "copilot") {
+            arguments << ("--interactive=" + startupContext);
+        } else if (provider == "codex" || provider == "claude" || provider == "pi") {
+            // These CLIs also interpret these positional values as input sources.
+            if ((provider == "codex" && startupContext == "-")
+                    || (provider == "pi" && startupContext.startsWith('@')))
+                startupContext.prepend(tr("Startup context:\n"));
+            arguments << "--" << startupContext;
+        } else {
+            setMessage(tr("%1 does not support launching with startup context.").arg(providers.value(provider)));
+            return;
+        }
+    }
+    run([provider, program, dir, name, avatar, arguments, source] {
         const auto session = QString("relay-%1-%2").arg(provider, QUuid::createUuid().toString(QUuid::Id128).left(8));
-        QStringList args{"new-session", "-d", "-s", session, "-c", dir, "--", "/usr/bin/env", program};
-        if (!model.isEmpty())
-            args << "--model" << model;
+        // Keep tmux from interpreting prompt text as a command separator.
+        QString script = "exec " + shellQuote(program);
+        for (const auto &argument : arguments)
+            script += " " + shellQuote(argument);
+        const QStringList args{"new-session", "-d", "-s", session, "-c", dir, "--", "/bin/sh", "-c", script};
         const auto result = command("tmux", args);
         if (!result.ok)
             return failure(tr("Could not start the agent. %1").arg(result.error));
-        return QVariantMap{{"sessionStarted", session}, {"title", name},
+        QVariantMap launch{{"sessionStarted", session}, {"title", name},
                            {"message", tr("Started %1 in tmux.").arg(providers.value(provider))}};
+        if (avatar >= 0 && avatar < 10) {
+            launch.insert("avatar", avatar);
+            launch.insert("source", source);
+        }
+        return launch;
     });
 }
