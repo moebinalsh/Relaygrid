@@ -1182,6 +1182,18 @@ ApplicationWindow {
         }
     }
 
+    component LaunchAction: Action {
+        id: launchAction
+        text: qsTr("Launch")
+        current: true
+        prominent: true
+        scale: app.reduceMotion || !enabled ? 1 : down ? 0.94 : hovered ? 1.03 : 1
+        Behavior on scale {
+            enabled: !app.reduceMotion
+            NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+        }
+    }
+
     component PanelPopup: Popup {
         id: floatingPanel
         padding: 8
@@ -2434,7 +2446,7 @@ ApplicationWindow {
                             readonly property bool worker: modelData.kind === "worker"
                             readonly property bool saved: modelData.avatar !== undefined
                             readonly property color nodeColor: modelData.privateSession ? app.privacyColor
-                                : saved ? cardAvatar.ink : worker ? app.workerColor : app.accent
+                                : saved ? cardAvatar.bodyColor : worker ? app.workerColor : app.accent
                             readonly property var position: app.point(nodeId)
                             x: position.x
                             y: position.y
@@ -2460,11 +2472,24 @@ ApplicationWindow {
                             height: 110
                             radius: app.cardRadius
                             color: modelData.privateSession ? app.privacyPanel
+                                   : saved ? Qt.tint(selected ? app.selection : app.panel,
+                                                     Qt.alpha(nodeColor, selected || mover.containsMouse ? 0.30 : 0.19))
                                    : selected ? app.selection : mover.containsMouse ? app.surface : app.panel
-                            border.color: selected || linking ? nodeColor : mover.containsMouse || worker || saved ? Qt.alpha(nodeColor, 0.65) : app.line
-                            border.width: selected || linking ? 2 : 1
+                            border.color: selected || linking || saved ? nodeColor
+                                : mover.containsMouse || worker ? Qt.alpha(nodeColor, 0.65) : app.line
+                            border.width: selected || linking || saved ? 2 : 1
                             Behavior on color { enabled: !app.reduceMotion; ColorAnimation { duration: 165 } }
                             Behavior on border.color { enabled: !app.reduceMotion; ColorAnimation { duration: 165 } }
+
+                            Rectangle {
+                                visible: card.saved
+                                anchors.fill: parent
+                                anchors.margins: -3
+                                radius: card.radius + 3
+                                color: "transparent"
+                                border.width: 3
+                                border.color: Qt.alpha(card.nodeColor, 0.28)
+                            }
 
                             Rectangle {
                                 x: 2
@@ -2472,7 +2497,7 @@ ApplicationWindow {
                                 width: parent.width - 4
                                 height: 3
                                 color: card.nodeColor
-                                opacity: card.selected || card.linking ? 0.9 : mover.containsMouse ? 0.64 : card.worker ? 0.38 : 0.23
+                                opacity: card.selected || card.linking || card.saved ? 0.9 : mover.containsMouse ? 0.64 : card.worker ? 0.38 : 0.23
                                 Behavior on opacity { enabled: !app.reduceMotion; NumberAnimation { duration: 145 } }
                             }
 
@@ -4536,20 +4561,9 @@ ApplicationWindow {
                         required property int index
                         width: Math.max(0, presetList.width - 12)
                         height: presetList.cardHeight
-                        color: Qt.tint(app.panel, Qt.alpha(presetAvatar.bodyColor, 0.25))
-                        border.width: 2
-                        border.color: presetAvatar.bodyColor
-                        radius: 6
-                        Rectangle {
-                            anchors.fill: parent
-                            anchors.margins: 2
-                            radius: 4
-                            gradient: Gradient {
-                                GradientStop { position: 0; color: Qt.alpha(presetAvatar.bodyColor, 0.32) }
-                                GradientStop { position: 0.24; color: Qt.alpha(presetAvatar.bodyColor, 0.10) }
-                                GradientStop { position: 1; color: "transparent" }
-                            }
-                        }
+                        color: Qt.tint(app.workspace, Qt.alpha(presetAvatar.bodyColor, 0.22))
+                        border.color: Qt.alpha(presetAvatar.bodyColor, 0.66)
+                        Rectangle { width: 4; height: parent.height; color: presetAvatar.bodyColor }
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 12
@@ -4586,10 +4600,8 @@ ApplicationWindow {
                                 text: qsTr("Edit")
                                 onClicked: savedAgentsDialog.edit(presetCard.modelData, presetCard.index)
                             }
-                            Action {
-                                text: qsTr("Launch")
-                                accentTint: presetAvatar.ink
-                                current: true
+                            LaunchAction {
+                                accentTint: presetAvatar.bodyColor
                                 enabled: !backend.busy && !backend.demo
                                 onClicked: savedAgentsDialog.launchPreset(presetCard.modelData)
                             }
@@ -4902,10 +4914,9 @@ ApplicationWindow {
                     enabled: !startupDialog.launchAttempted || !backend.busy
                     onClicked: startupDialog.close()
                 }
-                Action {
+                LaunchAction {
                     objectName: "confirm-saved-agent-launch"
-                    text: qsTr("Launch")
-                    current: true
+                    text: startupDialog.launchAttempted && backend.busy ? qsTr("Launching…") : qsTr("Launch")
                     accentTint: app.workerColor
                     enabled: !!startupDialog.preset && startupText.length <= 10000 && !backend.busy && !backend.demo
                     onClicked: {
