@@ -2260,11 +2260,30 @@ ApplicationWindow {
                 }
 
                 PinchHandler {
+                    id: graphPinch
                     target: null
-                    rotationAxis.enabled: false
-                    onScaleChanged: delta => {
+                    property real previousScale: 1
+                    onActiveChanged: previousScale = 1
+
+                    function applyScale(delta) {
                         if (active && delta > 0)
                             app.zoomAt(app.zoom * delta, centroid.position.x, centroid.position.y, false)
+                    }
+
+                    Component.onCompleted: {
+                        if ("rotationAxis" in graphPinch) {
+                            rotationAxis.enabled = false
+                            scaleChanged.connect(applyScale)
+                        } else if (typeof graphPinch.updated === "function") {
+                            // Older Qt reports the cumulative gesture scale on updated().
+                            graphPinch.updated.connect(() => {
+                                if (!active)
+                                    return
+                                const currentScale = "activeScale" in graphPinch ? graphPinch.activeScale : graphPinch.scale
+                                applyScale(currentScale / previousScale)
+                                previousScale = currentScale
+                            })
+                        }
                     }
                 }
 

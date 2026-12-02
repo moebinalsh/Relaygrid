@@ -1294,11 +1294,14 @@ void BackendTest::graphAndShortcuts()
     QTRY_VERIFY(findResults->property("contentY").toDouble() > findMid + 2);
     QTest::keyClick(window, Qt::Key_Escape);
     QTRY_VERIFY(!switcher->property("visible").toBool());
+    QTRY_VERIFY(!switcher->property("visible").toBool());
+    window->resize(1200, 800);
+    QVERIFY(window->setProperty("selected", "demo-a"));
     QVERIFY(QMetaObject::invokeMethod(window, "frameGraph", Q_ARG(QVariant, false)));
     auto *output = findItem(findItem, window->contentItem(), "link-output-demo-a");
     auto *input = findItem(findItem, window->contentItem(), "link-input-demo-c");
     QVERIFY(output && input && input->isVisible());
-    const auto source = output->mapToScene(QPointF(output->width() / 2 - 2, output->height() / 2)).toPoint();
+    const auto source = output->mapToScene(QPointF(output->width() / 4, output->height() / 2)).toPoint();
     const auto target = input->mapToScene(QPointF(input->width() / 2, input->height() / 2)).toPoint();
     const auto wiresBeforeDrag = backend.wires();
     QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, source);
