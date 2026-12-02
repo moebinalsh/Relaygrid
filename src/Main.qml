@@ -1568,6 +1568,12 @@ ApplicationWindow {
         onTriggered: backend.requestTerminalFrames([app.selected], "graph", app.standaloneFrame === undefined ? [app.selected] : [])
     }
 
+    Timer {
+        interval: 3000
+        running: !backend.demo
+        onTriggered: backend.checkForUpdates()
+    }
+
     Component.onCompleted: {
         if ("roundedScale" in Material)
             Material.roundedScale = app.radius
@@ -1917,12 +1923,41 @@ ApplicationWindow {
                         height: 44
                         spacing: 8
                         Action {
-                            text: backend.updateInfo.state === "available" ? qsTr("FIND · UPDATE") : qsTr("FIND")
+                            id: findButton
+                            readonly property bool updateAvailable: backend.updateInfo.state === "available"
+                            property real updatePulse: 0
+                            text: updateAvailable ? qsTr("FIND · UPDATE") : qsTr("FIND")
                             pixelIcon: "find"
-                            highlightedAction: backend.updateInfo.state === "available"
-                            accentTint: highlightedAction ? app.workerColor : app.cyan
+                            highlightedAction: updateAvailable
+                            prominent: updateAvailable
+                            accentTint: updateAvailable ? app.workerColor : app.cyan
+                            baseFill: updateAvailable
+                                ? Qt.tint(app.panel, Qt.alpha(accentTint, 0.12 + 0.44 * updatePulse))
+                                : app.panel
                             shortcutHint: "F6"
                             onClicked: paletteDialog.open()
+
+                            SequentialAnimation {
+                                running: findButton.visible && findButton.updateAvailable && !app.reduceMotion
+                                loops: Animation.Infinite
+                                onRunningChanged: if (!running) findButton.updatePulse = 0
+                                NumberAnimation {
+                                    target: findButton
+                                    property: "updatePulse"
+                                    from: 0
+                                    to: 1
+                                    duration: 650
+                                    easing.type: Easing.InOutSine
+                                }
+                                NumberAnimation {
+                                    target: findButton
+                                    property: "updatePulse"
+                                    from: 1
+                                    to: 0
+                                    duration: 650
+                                    easing.type: Easing.InOutSine
+                                }
+                            }
                         }
                         Action {
                             text: backend.demoWorkerRunning ? qsTr("Worker running…") : qsTr("Run demo worker")

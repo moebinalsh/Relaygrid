@@ -90,7 +90,7 @@ For a real session, open RelayGrid normally and choose **New Agent**, or start a
 
 ### Update and troubleshoot
 
-- **Check for updates.** Open **Find** and choose **Check for updates** to see the latest stable GitHub release and its notes. **Open release** takes you to the download page.
+- **Check for updates.** RelayGrid checks for a stable release on startup and highlights **Find** when one is available. Open **Find** and choose **Check for updates** to see the latest stable GitHub release and its notes. **Open release** takes you to the download page.
 - **Update from source.** Fast-forward a clean `main` checkout with `git pull --ff-only`, then rerun `bin/setup` to rebuild and reinstall.
 - **APT cannot find Qt packages on Ubuntu.** Check that Universe is enabled, then rerun setup. Setup refreshes the APT package lists before installing missing dependencies.
 - **A provider is missing from New Agent.** Check that its CLI and tmux are installed. If the CLI needs a custom PATH, launch `~/.local/bin/relaygrid` from the shell where that CLI is available.
