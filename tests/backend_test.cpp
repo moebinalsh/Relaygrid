@@ -18,6 +18,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
+#include <QQmlError>
 #include <QJSValue>
 #include <QQuickStyle>
 #include <QWheelEvent>
@@ -732,6 +733,7 @@ void BackendTest::graphAndShortcuts()
     QTest::failOnWarning(QRegularExpression(".*Binding loop detected.*"));
     qmlRegisterType<Terminal>("RelayGrid", 1, 0, "TerminalSurface");
     Backend backend(true);
+    QStringList warnings;
     QQmlApplicationEngine engine;
     const QColor ink("#dddddd"), panel("#181818");
     const QVariantMap palette{{"accent", QColor("#77aaff")}, {"foreground", ink}, {"bright_foreground", ink},
@@ -740,7 +742,17 @@ void BackendTest::graphAndShortcuts()
                               {"green", QColor("#aadd88")}, {"terminalColors", QVariantList()}};
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.rootContext()->setContextProperty("desktopPalette", palette);
-    QSignalSpy warnings(&engine, &QQmlApplicationEngine::warnings);
+    connect(&engine, &QQmlApplicationEngine::warnings, &engine,
+            [&warnings](const QList<QQmlError> &errors) {
+        for (const QQmlError &error : errors) {
+            // Qt 6.4 still requires Qt.labs.settings for interface preferences.
+            if (error.url() == QUrl("qrc:/Main.qml")
+                && error.description().startsWith("QML Settings: The Settings type from Qt.labs.settings is deprecated")) {
+                continue;
+            }
+            warnings.append(error.toString());
+        }
+    });
     engine.load(QUrl("qrc:/Main.qml"));
     QCOMPARE(engine.rootObjects().size(), 1);
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -766,6 +778,33 @@ void BackendTest::graphAndShortcuts()
     auto *graphBadge = findItem(findItem, card, "graph-activity-demo-a");
     QVERIFY(graphBadge);
     QCOMPARE(graphBadge->property("activity").toString(), "working");
+    // Exercise the link with the initial demo layout, before changing views or filters.
+    const auto initialView = window->property("view");
+    const auto initialSelection = window->property("selected");
+    auto *output = findItem(findItem, card, "link-output-demo-a");
+    auto *input = findItem(findItem, window->contentItem(), "link-input-demo-c");
+    QVERIFY(output && input && input->isVisible());
+    const auto source = output->mapToScene(QPointF(output->width() / 4, output->height() / 2)).toPoint();
+    const auto target = input->mapToScene(QPointF(input->width() / 2, input->height() / 2)).toPoint();
+    const auto wiresBeforeDrag = backend.wires();
+    QTest::mouseMove(window, source);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, source);
+    QTRY_COMPARE(window->property("linkDragFrom").toString(), QString("demo-a"));
+    const auto miss = target + QPoint(35, 0);
+    QTest::mouseMove(window, miss);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, miss);
+    QCOMPARE(backend.wires(), wiresBeforeDrag);
+    QTest::mouseMove(window, source);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, source);
+    QTest::mouseMove(window, target);
+    QTRY_COMPARE(window->property("linkDropTarget").toString(), QString("demo-c"));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, target);
+    QVERIFY(backend.wires().contains(QVariantMap{{"source", "demo-a"}, {"target", "demo-c"}}));
+    QCOMPARE(window->property("contextFrom").toString(), QString("demo-a"));
+    backend.unlink("demo-a", "demo-c");
+    QVERIFY(window->setProperty("selected", initialSelection));
+    QVERIFY(window->setProperty("view", initialView));
+    QCOMPARE(backend.wires(), wiresBeforeDrag);
     QVERIFY(card->mapToScene({0, 0}).x() >= 0);
     const auto from = card->mapToScene({60, 50}).toPoint();
     const auto to = from + QPoint(33, 29);
@@ -1282,25 +1321,6 @@ void BackendTest::graphAndShortcuts()
     QTRY_VERIFY(findResults->property("contentY").toDouble() > findMid + 2);
     QTest::keyClick(window, Qt::Key_Escape);
     QTRY_VERIFY(!switcher->property("visible").toBool());
-    QVERIFY(QMetaObject::invokeMethod(window, "frameGraph", Q_ARG(QVariant, false)));
-    auto *output = findItem(findItem, window->contentItem(), "link-output-demo-a");
-    auto *input = findItem(findItem, window->contentItem(), "link-input-demo-c");
-    QVERIFY(output && input && input->isVisible());
-    const auto source = output->mapToScene(QPointF(output->width() / 2 - 2, output->height() / 2)).toPoint();
-    const auto target = input->mapToScene(QPointF(input->width() / 2, input->height() / 2)).toPoint();
-    const auto wiresBeforeDrag = backend.wires();
-    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, source);
-    QTRY_COMPARE(window->property("linkDragFrom").toString(), QString("demo-a"));
-    const auto miss = target + QPoint(35, 0);
-    QTest::mouseMove(window, miss);
-    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, miss);
-    QCOMPARE(backend.wires(), wiresBeforeDrag);
-    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, source);
-    QTest::mouseMove(window, target);
-    QTRY_COMPARE(window->property("linkDropTarget").toString(), QString("demo-c"));
-    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, target);
-    QVERIFY(backend.wires().contains(QVariantMap{{"source", "demo-a"}, {"target", "demo-c"}}));
-    QCOMPARE(window->property("contextFrom").toString(), QString("demo-a"));
     QVERIFY(QMetaObject::invokeMethod(themeButton, "clicked"));
     QTRY_VERIFY(themePicker->property("opened").toBool());
     auto *layoutTab = findItem(findItem, window->contentItem(), "appearance-layout-tab");
@@ -1394,7 +1414,7 @@ void BackendTest::graphAndShortcuts()
     QTRY_VERIFY(!narrowStrip->property("overflow").toBool());
     QTRY_COMPARE(narrowStrip->property("currentPage").toInt(), 0);
     QTRY_VERIFY(findItem(findItem, narrowStrip, "session-tab-demo-a"));
-    QCOMPARE(warnings.size(), 0);
+    QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
 }
 
 void BackendTest::closeSelectedProcess()

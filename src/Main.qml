@@ -20,7 +20,6 @@ ApplicationWindow {
     Material.accent: app.accent
     Material.foreground: app.ink
     Material.background: app.panel
-    Material.roundedScale: app.radius
 
     readonly property var relayGridTheme: ({
         id: "relaygrid", name: qsTr("RelayGrid"), effect: "scanline",
@@ -1141,7 +1140,10 @@ ApplicationWindow {
 
     component PanelMenu: Menu {
         padding: 4
-        Material.roundedScale: Material.NotRounded
+        Component.onCompleted: {
+            if ("roundedScale" in Material)
+                Material.roundedScale = Material.NotRounded
+        }
         background: Rectangle { color: app.panel; border.color: app.line }
     }
 
@@ -1177,7 +1179,10 @@ ApplicationWindow {
         Material.accent: popup.dialogAccent
         Material.background: popup.dialogFill
         Material.elevation: 0
-        Material.roundedScale: Material.NotRounded
+        Component.onCompleted: {
+            if ("roundedScale" in Material)
+                Material.roundedScale = Material.NotRounded
+        }
         Overlay.modal: Rectangle { color: Qt.alpha(app.workspace, 0.8) }
 
         enter: Transition {
@@ -1217,15 +1222,17 @@ ApplicationWindow {
             alignment: Qt.AlignRight
             padding: 10
             spacing: 8
-            delegate: Action {
-                objectName: current ? "dialog-primary-button"
-                    : DialogButtonBox.buttonRole === DialogButtonBox.RejectRole ? "dialog-cancel-button" : ""
-                current: DialogButtonBox.buttonRole === DialogButtonBox.AcceptRole
-                accentTint: popup.dialogAccent
-                baseFill: popup.dialogFill
-                hoverFill: popup.dialogHeader
-                activeFill: popup.dialogHeader
-                edge: popup.dialogEdge
+            delegate: Component {
+                Action {
+                    objectName: current ? "dialog-primary-button"
+                        : DialogButtonBox.buttonRole === DialogButtonBox.RejectRole ? "dialog-cancel-button" : ""
+                    current: DialogButtonBox.buttonRole === DialogButtonBox.AcceptRole
+                    accentTint: popup.dialogAccent
+                    baseFill: popup.dialogFill
+                    hoverFill: popup.dialogHeader
+                    activeFill: popup.dialogHeader
+                    edge: popup.dialogEdge
+                }
             }
             background: Rectangle {
                 color: popup.dialogFill
@@ -1385,6 +1392,8 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        if ("roundedScale" in Material)
+            Material.roundedScale = app.radius
         syncGraphNodes()
         graphResize.start()
         if (backend.demo)
@@ -2260,11 +2269,30 @@ ApplicationWindow {
                 }
 
                 PinchHandler {
+                    id: graphPinch
                     target: null
-                    rotationAxis.enabled: false
-                    onScaleChanged: delta => {
+                    property real previousScale: 1
+                    onActiveChanged: previousScale = 1
+
+                    function applyScale(delta) {
                         if (active && delta > 0)
                             app.zoomAt(app.zoom * delta, centroid.position.x, centroid.position.y, false)
+                    }
+
+                    Component.onCompleted: {
+                        if ("rotationAxis" in graphPinch) {
+                            rotationAxis.enabled = false
+                            scaleChanged.connect(applyScale)
+                        } else if (typeof graphPinch.updated === "function") {
+                            // Older Qt reports the cumulative gesture scale on updated().
+                            graphPinch.updated.connect(() => {
+                                if (!active)
+                                    return
+                                const currentScale = "activeScale" in graphPinch ? graphPinch.activeScale : graphPinch.scale
+                                applyScale(currentScale / previousScale)
+                                previousScale = currentScale
+                            })
+                        }
                     }
                 }
 
@@ -3092,6 +3120,8 @@ ApplicationWindow {
                             ScrollView {
                                 Layout.fillHeight: true
                                 Layout.fillWidth: true
+                                implicitWidth: 0
+                                contentWidth: availableWidth
                                 clip: true
                                 background: Rectangle { color: app.workspace; border.color: app.line; radius: app.radius }
                                 TextArea {
@@ -3160,6 +3190,8 @@ ApplicationWindow {
                             ScrollView {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
+                                implicitWidth: 0
+                                contentWidth: availableWidth
                                 clip: true
                                 background: Rectangle { color: app.workspace; border.color: app.line }
                                 TextArea {
@@ -3176,6 +3208,8 @@ ApplicationWindow {
 
                         ScrollView {
                             id: historyScroll
+                            implicitWidth: 0
+                            contentWidth: availableWidth
                             clip: true
                             background: Rectangle { color: app.workspace; border.color: app.line }
                             TextArea {
@@ -3576,14 +3610,16 @@ ApplicationWindow {
             border.color: picker.activeFocus || picker.popup.visible ? app.cyan : app.line
             radius: app.radius
         }
-        delegate: ItemDelegate {
-            required property var modelData
-            required property int index
-            width: ListView.view.width
-            implicitHeight: 32
-            highlighted: picker.highlightedIndex === index
-            contentItem: Label { text: modelData.label; verticalAlignment: Text.AlignVCenter }
-            background: Rectangle { color: highlighted ? app.selection : hovered ? app.surface : app.workspace }
+        delegate: Component {
+            ItemDelegate {
+                required property var modelData
+                required property int index
+                width: ListView.view.width
+                implicitHeight: 32
+                highlighted: picker.highlightedIndex === index
+                contentItem: Label { text: modelData.label; verticalAlignment: Text.AlignVCenter }
+                background: Rectangle { color: highlighted ? app.selection : hovered ? app.surface : app.workspace }
+            }
         }
         popup: PanelPopup {
             y: picker.height + 4
@@ -4169,23 +4205,25 @@ ApplicationWindow {
                     PixelBadge { provider: String(providerPicker.currentValue || ""); ink: app.cyan }
                     Label { Layout.fillWidth: true; text: providerPicker.displayText; elide: Text.ElideRight }
                 }
-                delegate: ItemDelegate {
-                    id: providerOption
-                    required property var modelData
-                    required property int index
-                    width: ListView.view.width
-                    implicitHeight: 34
-                    highlighted: providerPicker.highlightedIndex === index
-                    Accessible.name: modelData.name
-                    contentItem: RowLayout {
-                        spacing: 8
-                        PixelBadge { provider: providerOption.modelData.id; ink: app.cyan }
-                        Label { Layout.fillWidth: true; text: providerOption.modelData.name; elide: Text.ElideRight }
-                    }
-                    background: Rectangle {
-                        color: providerOption.highlighted ? app.selection
-                            : providerOption.hovered ? app.surface : app.workspace
-                        border.color: providerOption.highlighted ? app.accent : "transparent"
+                delegate: Component {
+                    ItemDelegate {
+                        id: providerOption
+                        required property var modelData
+                        required property int index
+                        width: ListView.view.width
+                        implicitHeight: 34
+                        highlighted: providerPicker.highlightedIndex === index
+                        Accessible.name: modelData.name
+                        contentItem: RowLayout {
+                            spacing: 8
+                            PixelBadge { provider: providerOption.modelData.id; ink: app.cyan }
+                            Label { Layout.fillWidth: true; text: providerOption.modelData.name; elide: Text.ElideRight }
+                        }
+                        background: Rectangle {
+                            color: providerOption.highlighted ? app.selection
+                                : providerOption.hovered ? app.surface : app.workspace
+                            border.color: providerOption.highlighted ? app.accent : "transparent"
+                        }
                     }
                 }
                 popup: PanelPopup {

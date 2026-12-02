@@ -340,9 +340,13 @@ Item {
                 highlightFollowsCurrentItem: false
                 cacheBuffer: cellHeight
                 boundsBehavior: Flickable.StopAtBounds
-                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                 maximumFlickVelocity: 4600
                 flickDeceleration: 1350
+                Component.onCompleted: {
+                    // Older Qt versions already support mouse dragging and lack this property.
+                    if ("acceptedButtons" in grid)
+                        grid.acceptedButtons = Qt.LeftButton | Qt.MiddleButton
+                }
                 WheelMomentum { id: wheel; view: grid; reduceMotion: wall.shell.reduceMotion }
                 function stopWheelMomentum() { wheel.stopWheelMomentum() }
 
