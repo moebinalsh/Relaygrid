@@ -128,7 +128,7 @@ bin/build
 open build/macos/RelayGrid.app
 ```
 
-To install it in Finder’s user Applications folder, run `bin/install` and open `~/Applications/RelayGrid.app`. To create a ZIP for another Mac of the same architecture, run `bin/package-mac`. The ZIP contains the app and its Qt dependencies and uses ad hoc signing. It is intended for local testing before notarization.
+To install it in Finder’s user Applications folder, run `bin/install` and open `~/Applications/RelayGrid.app`. The installer also starts a small per-user launcher so **Command+Option+R** opens or focuses RelayGrid, matching Omarchy’s **Super+Alt+R** workflow. The launcher starts automatically at login and does not require Accessibility permission. To create a ZIP for another Mac of the same architecture, run `bin/package-mac`. The ZIP contains the app and its Qt dependencies and uses ad hoc signing. It is intended for local testing before notarization; run `bin/install` on the destination Mac to enable the shortcut.
 
 ### 4. Connect a coding agent
 

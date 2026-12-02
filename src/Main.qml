@@ -1,5 +1,6 @@
 import QtQuick
 import QtCore
+import Qt.labs.settings as LegacySettings
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Templates as T
@@ -652,7 +653,7 @@ ApplicationWindow {
             : qsTr("Creation time unknown")
     }
 
-    Settings {
+    LegacySettings.Settings {
         id: preferences
         category: "Interface"
         property bool shortcutHints: true

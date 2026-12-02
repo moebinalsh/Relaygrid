@@ -61,7 +61,12 @@ with tempfile.TemporaryDirectory(prefix="relaygrid-test-") as fixture:
     try:
         for provider in ("codex", "claude", "opencode", "aider", "fixture-agent"):
             tool = root / provider
-            shutil.copy2(shutil.which("sleep") or "/bin/sleep", tool)
+            sleep = shutil.which("sleep") or "/bin/sleep"
+            # macOS system binaries carry immutable metadata that cannot be
+            # applied to a user-owned fixture copy. Preserve executable mode,
+            # but not platform flags or extended metadata.
+            shutil.copyfile(sleep, tool)
+            shutil.copymode(sleep, tool)
             master, slave = pty.openpty()
             options = (
                 {"HERDR_PANE_ID": "w1:p2"} if provider == "claude" else

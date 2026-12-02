@@ -449,7 +449,7 @@ void BackendTest::terminalInput()
     window.show();
     terminal.forceActiveFocus();
 
-    QVERIFY(terminal.attach("/usr/bin/sh", {"-c",
+    QVERIFY(terminal.attach("sh", {"-c",
         R"cmd(IFS= read -r line && printf '%s' "$line" > "$1"; printf '\033[32mReceived\033[0m\r\n')cmd",
         "relaygrid-test", result}, {}));
     QTRY_VERIFY(terminal.connected());

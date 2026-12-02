@@ -25,7 +25,16 @@ if [[ $(uname -s) == Darwin ]]; then
         [[ -z $backup ]] || mv "$backup" "$destination"
         exit 1
     fi
+    launch_agents="$HOME/Library/LaunchAgents"
+    mkdir -p "$launch_agents"
+    hotkey_agent="$launch_agents/org.relaygrid.hotkey.plist"
+    hotkey_helper="$destination/Contents/Helpers/relaygrid-hotkey"
+    install -m644 pkgbuild/org.relaygrid.hotkey.plist "$hotkey_agent"
+    plutil -replace ProgramArguments.0 -string "$hotkey_helper" "$hotkey_agent"
+    launchctl bootout "gui/$UID/org.relaygrid.hotkey" 2>/dev/null || true
+    launchctl bootstrap "gui/$UID" "$hotkey_agent"
     printf 'Installed %s\n' "$destination"
+    printf 'Installed Command+Option+R launcher\n'
     exit
 fi
 

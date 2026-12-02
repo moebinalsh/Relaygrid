@@ -25,7 +25,13 @@ case $(uname -s) in
         mkdir -p build/macos
         cd build/macos
         "$QMAKE" ../../relaygrid.pro
-        make -j"$(sysctl -n hw.logicalcpu)"
+        jobs=$(sysctl -n hw.logicalcpu 2>/dev/null || getconf _NPROCESSORS_ONLN || printf '1')
+        make -j"$jobs"
+        mkdir -p RelayGrid.app/Contents/Helpers
+        xcrun clang++ -std=c++17 -fobjc-arc \
+            -framework AppKit -framework Carbon \
+            ../../src/relaygrid-hotkey-mac.mm \
+            -o RelayGrid.app/Contents/Helpers/relaygrid-hotkey
         ;;
     *)
         printf 'Unsupported operating system.\n' >&2

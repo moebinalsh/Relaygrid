@@ -513,13 +513,13 @@ QString stopAgent(const QVariantMap &agent)
     return status < 0 ? QObject::tr("Could not stop the agent. %1").arg(QString::fromLocal8Bit(strerror(error))) : QString();
 }
 
+#ifdef Q_OS_LINUX
 bool validWindowAddress(const QString &address)
 {
     static const QRegularExpression pattern("^0[xX][0-9a-fA-F]+$");
     return pattern.match(address).hasMatch();
 }
 
-#ifdef Q_OS_LINUX
 QString focusWindow(const QString &address)
 {
     const auto selector = "address:" + address;
