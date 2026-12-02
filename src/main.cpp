@@ -101,6 +101,7 @@ int main(int argc, char **argv)
 #endif
     QGuiApplication app(argc, argv);
     app.setApplicationName("RelayGrid");
+    app.setApplicationVersion(QStringLiteral(RELAYGRID_VERSION));
     app.setOrganizationName("RelayGrid");
     app.setDesktopFileName("relaygrid");
     app.setWindowIcon(QIcon(":/relaygrid.svg"));

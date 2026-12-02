@@ -1,4 +1,4 @@
-QT += gui quick quickcontrols2 testlib concurrent
+QT += gui quick quickcontrols2 testlib concurrent network
 CONFIG += c++17 testcase link_pkgconfig
 PKGCONFIG += vterm
 TARGET = relaygrid-tests

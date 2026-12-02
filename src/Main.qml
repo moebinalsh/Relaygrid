@@ -285,7 +285,7 @@ ApplicationWindow {
     readonly property bool modalOpen: wall.activeWorkerRoster?.visible === true || wall.viewMenuOpen
                                       || graphFilters.menuOpen || themePicker.visible || paletteDialog.visible || renameDialog.visible
                                       || closeDialog.visible || launchDialog.visible || savedAgentsDialog.visible || startupDialog.visible || delegateDialog.visible
-                                      || controlsDialog.visible || bulkDialog.visible || approvalQueue.visible || approvalReview.visible || cardMenu.visible || trackDialog.visible || privateDialog.visible
+                                      || updateDialog.visible || controlsDialog.visible || bulkDialog.visible || approvalQueue.visible || approvalReview.visible || cardMenu.visible || trackDialog.visible || privateDialog.visible
     property var standaloneFrame
     property string terminalAgent: ""
     property bool loadingDraft: false
@@ -730,6 +730,8 @@ ApplicationWindow {
     function paletteEntries(query) {
         const commands = [
             { name: qsTr("Enable window previews"), hint: "", run: () => backend.requestWindowPreviewPermission(), enabled: app.macOS && !backend.demo },
+            { name: qsTr("Check for updates"), hint: backend.updateInfo.state === "available" ? qsTr("Update available") : "",
+              run: () => updateDialog.open(), enabled: !backend.demo },
             { name: qsTr("Change theme"), hint: "", run: () => themePicker.open(), enabled: true },
             { name: qsTr("Show terminal wall"), hint: "Alt+2", run: () => setWorkspace(1), enabled: true },
             { name: qsTr("Show session graph"), hint: "Alt+1", run: () => setWorkspace(0), enabled: true },
@@ -1915,9 +1917,10 @@ ApplicationWindow {
                         height: 44
                         spacing: 8
                         Action {
-                            text: qsTr("FIND")
+                            text: backend.updateInfo.state === "available" ? qsTr("FIND · UPDATE") : qsTr("FIND")
                             pixelIcon: "find"
-                            accentTint: app.cyan
+                            highlightedAction: backend.updateInfo.state === "available"
+                            accentTint: highlightedAction ? app.workerColor : app.cyan
                             shortcutHint: "F6"
                             onClicked: paletteDialog.open()
                         }
@@ -5007,6 +5010,71 @@ ApplicationWindow {
                         backend.launch(preset.provider, startupDialog.projectDirectory, preset.name, preset.model || "",
                                        preset.avatar, startupText.text, startupDialog.source)
                     }
+                }
+            }
+        }
+    }
+
+    PanelDialog {
+        id: updateDialog
+        objectName: "check-for-updates"
+        anchors.centerIn: parent
+        width: Math.min(app.width - 48, 520)
+        title: qsTr("RelayGrid updates")
+        standardButtons: Dialog.Close
+        readonly property var update: backend.updateInfo
+        onOpened: backend.checkForUpdates()
+
+        contentItem: ColumnLayout {
+            spacing: 10
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Installed version %1").arg(Qt.application.version)
+                color: app.muted
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: {
+                    switch (updateDialog.update.state) {
+                    case "available": return qsTr("Version %1 is available").arg(updateDialog.update.version)
+                    case "current": return qsTr("You’re up to date.")
+                    case "unpublished": return qsTr("No stable release has been published yet.")
+                    case "failed": return qsTr("Couldn’t check for updates. Try again in a moment.")
+                    default: return qsTr("Checking for updates…")
+                    }
+                }
+            }
+            ScrollView {
+                id: releaseNotes
+                visible: updateDialog.update.state === "available" && !!updateDialog.update.notes
+                Layout.fillWidth: true
+                Layout.preferredHeight: 172
+                implicitWidth: 0
+                contentWidth: availableWidth
+                clip: true
+                TextArea {
+                    width: releaseNotes.availableWidth
+                    text: updateDialog.update.notes || ""
+                    readOnly: true
+                    selectByMouse: true
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    Accessible.name: qsTr("Release notes")
+                }
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                Action {
+                    visible: updateDialog.update.state === "failed"
+                    text: qsTr("Try again")
+                    onClicked: backend.checkForUpdates()
+                }
+                Action {
+                    visible: updateDialog.update.state === "available"
+                    text: qsTr("Open release")
+                    current: true
+                    onClicked: Qt.openUrlExternally(updateDialog.update.url)
                 }
             }
         }

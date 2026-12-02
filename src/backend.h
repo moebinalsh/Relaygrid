@@ -2,6 +2,7 @@
 
 #include <QElapsedTimer>
 #include <QFutureWatcher>
+#include <QNetworkAccessManager>
 #include <QTimer>
 #include <QObject>
 #include <QSettings>
@@ -20,6 +21,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(bool demo READ demo CONSTANT)
+    Q_PROPERTY(QVariantMap updateInfo READ updateInfo NOTIFY updateInfoChanged)
     Q_PROPERTY(bool canUndoArrange READ canUndoArrange NOTIFY arrangementChanged)
     Q_PROPERTY(bool demoWorkerRunning READ demoWorkerRunning NOTIFY demoWorkerChanged)
 
@@ -35,6 +37,8 @@ public:
     bool canUndoArrange() const { return !m_previousLayout.isEmpty(); }
     bool demoWorkerRunning() const { return m_demoWorkerRunning; }
 
+    QVariantMap updateInfo() const { return m_updateInfo; }
+    Q_INVOKABLE void checkForUpdates();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void trackProcess(int pid, const QString &title);
     Q_INVOKABLE void untrackProcess(const QString &id);
@@ -76,6 +80,7 @@ public:
                             const QString &source = {});
 
 signals:
+    void updateInfoChanged();
     void modelsReady(int request, const QVariantList &models);
     void agentsChanged();
     void arrangementChanged();
@@ -92,6 +97,9 @@ signals:
     void captured(const QString &id, const QString &text);
 
 private:
+    QNetworkAccessManager m_updateNetwork;
+    QVariantMap m_updateInfo;
+    void setUpdateInfo(const QString &state, const QVariantMap &details = {});
     using Work = std::function<QVariantMap()>;
     QVariantMap agent(const QString &id) const;
     void commitArrangement(QVariantMap positions);
