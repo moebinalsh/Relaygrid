@@ -1,22 +1,32 @@
 name: Linux checks
 
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 
 permissions:
   contents: read
 
 jobs:
   build:
+    name: build (${{ matrix.image }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        image: [archlinux:latest, debian:13, ubuntu:24.04]
+        include:
+          - image: archlinux:latest
+            target: arch
+          - image: debian:13
+            target: debian-13
+          - image: ubuntu:24.04
+            target: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - name: Install, build, and test
+        env:
+          IMAGE: ${{ matrix.image }}
         run: |
-          docker run --rm -v "$PWD:/source:ro" "${{ matrix.image }}" bash -euxc '
+          mkdir -p "$RUNNER_TEMP/relaygrid-build"
+          docker run --rm -v "$PWD:/source:ro" -v "$RUNNER_TEMP/relaygrid-build:/output" "$IMAGE" bash -euxc '
             if command -v pacman >/dev/null; then
               pacman -Syu --noconfirm sudo python
             else
@@ -32,4 +42,23 @@ jobs:
               bin/setup --yes --tmux &&
               bin/test
             "
+            install -m755 /home/tester/.local/bin/relaygrid /output/relaygrid
           '
+      - name: Package tested Linux build
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          version=$(sed -n 's/^pkgver=//p' pkgbuild/PKGBUILD)
+          archive="relaygrid-${version}-${TARGET}-x86_64.tar.gz"
+          tar -czf "$archive" -C "$RUNNER_TEMP/relaygrid-build" relaygrid
+          sha256sum "$archive" > "$archive.sha256"
+      - name: Upload release candidate
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: relaygrid-${{ matrix.target }}-x86_64
+          path: |
+            relaygrid-*.tar.gz
+            relaygrid-*.tar.gz.sha256
+          if-no-files-found: error

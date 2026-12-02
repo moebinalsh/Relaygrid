@@ -41,6 +41,13 @@ Record the macOS version, architecture, SDK, and Qt version. Test both the check
 
 The Linux fixture covers shared logic and Hyprland previews. Apple APIs, permissions, and packaging require a Mac.
 
+## Prepare a Linux release
+
+1. Set `pkgver` in `pkgbuild/PKGBUILD` to the release version, and update the macOS bundle version in `src/RelayGrid-Info.plist` if you are shipping macOS in the same release. Merge the version change through a pull request.
+2. Run the **Linux checks** workflow manually on the commit you intend to tag. After the Arch, Debian 13, and Ubuntu 24.04 jobs pass, download the three Linux artifacts. Each contains an x86-64 executable archive and its SHA-256 checksum. These builds use the destination distribution’s Qt and system libraries.
+3. Verify the checksums and test the archives on the matching distributions with RelayGrid’s dependencies installed. Attach the archives and checksum files to a GitHub release targeting the tested commit, with a tag matching the version, such as `v0.8.1`.
+4. Publish as a stable release. In an older build, open **Find → Check for updates** and verify that the release notes and link are correct.
+
 ## Capture demo screenshots
 
 Build the app, then use `--screenshot` with an output path. Add one of `--worker-preview`, `--terminal-preview`, `--context-preview`, `--approval-preview`, `--appearance-preview`, or `--private-preview` to select a view. Screenshot mode supplies demo sessions and exits after saving the image.

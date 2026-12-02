@@ -26,6 +26,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QVersionNumber>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
@@ -921,6 +924,59 @@ Backend::Backend(bool demo, QObject *parent) : QObject(parent), m_demo(demo)
     connect(&m_scanTimer, &QTimer::timeout, this, &Backend::refresh);
     m_scanTimer.start(2200);
     refresh();
+}
+
+void Backend::setUpdateInfo(const QString &state, const QVariantMap &details)
+{
+    m_updateInfo = details;
+    m_updateInfo.insert("state", state);
+    emit updateInfoChanged();
+}
+
+void Backend::checkForUpdates()
+{
+    if (m_demo || m_updateInfo.value("state").toString() == "checking")
+        return;
+    setUpdateInfo("checking");
+    QNetworkRequest request(QUrl("https://api.github.com/repos/moebinalsh/Relaygrid/releases/latest"));
+    request.setRawHeader("Accept", "application/vnd.github+json");
+    request.setRawHeader("User-Agent", "RelayGrid");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+    request.setTransferTimeout(10000);
+    auto *reply = m_updateNetwork.get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status == 404) {
+            setUpdateInfo("unpublished");
+            return;
+        }
+        if (reply->error() != QNetworkReply::NoError || status != 200) {
+            setUpdateInfo("failed");
+            return;
+        }
+
+        const auto release = QJsonDocument::fromJson(reply->readAll()).object();
+        const auto tag = release.value("tag_name").toString();
+        static const QRegularExpression stableTag(R"(^v?([0-9]+\.[0-9]+\.[0-9]+)$)");
+        const auto match = stableTag.match(tag);
+        if (!match.hasMatch() || release.value("draft").toBool() || release.value("prerelease").toBool()) {
+            setUpdateInfo("failed");
+            return;
+        }
+
+        const auto latest = QVersionNumber::fromString(match.captured(1));
+        const auto installed = QVersionNumber::fromString(QCoreApplication::applicationVersion());
+        if (latest.isNull() || installed.isNull()) {
+            setUpdateInfo("failed");
+        } else if (QVersionNumber::compare(latest, installed) <= 0) {
+            setUpdateInfo("current");
+        } else {
+            setUpdateInfo("available", {{"version", latest.toString()},
+                                       {"notes", release.value("body").toString().left(16000)},
+                                       {"url", "https://github.com/moebinalsh/Relaygrid/releases/tag/" + tag}});
+        }
+    });
 }
 
 void Backend::refresh()

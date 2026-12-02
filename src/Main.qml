@@ -285,7 +285,7 @@ ApplicationWindow {
     readonly property bool modalOpen: wall.activeWorkerRoster?.visible === true || wall.viewMenuOpen
                                       || graphFilters.menuOpen || themePicker.visible || paletteDialog.visible || renameDialog.visible
                                       || closeDialog.visible || launchDialog.visible || savedAgentsDialog.visible || startupDialog.visible || delegateDialog.visible
-                                      || controlsDialog.visible || bulkDialog.visible || approvalQueue.visible || approvalReview.visible || cardMenu.visible || trackDialog.visible || privateDialog.visible
+                                      || updateDialog.visible || controlsDialog.visible || bulkDialog.visible || approvalQueue.visible || approvalReview.visible || cardMenu.visible || trackDialog.visible || privateDialog.visible
     property var standaloneFrame
     property string terminalAgent: ""
     property bool loadingDraft: false
@@ -730,6 +730,8 @@ ApplicationWindow {
     function paletteEntries(query) {
         const commands = [
             { name: qsTr("Enable window previews"), hint: "", run: () => backend.requestWindowPreviewPermission(), enabled: app.macOS && !backend.demo },
+            { name: qsTr("Check for updates"), hint: backend.updateInfo.state === "available" ? qsTr("Update available") : "",
+              run: () => updateDialog.open(), enabled: !backend.demo },
             { name: qsTr("Change theme"), hint: "", run: () => themePicker.open(), enabled: true },
             { name: qsTr("Show terminal wall"), hint: "Alt+2", run: () => setWorkspace(1), enabled: true },
             { name: qsTr("Show session graph"), hint: "Alt+1", run: () => setWorkspace(0), enabled: true },
@@ -1081,6 +1083,8 @@ ApplicationWindow {
               ? ["0000011", "0000011", "0000011", "0011011", "0011011", "1011011", "1011011"]
             : glyph.kind === "find"
               ? ["0111000", "1000100", "1000100", "1000100", "0111100", "0000110", "0000011"]
+            : glyph.kind === "update"
+              ? ["0001000", "0011100", "0111110", "0001000", "0001000", "1000001", "1111111"]
             : glyph.kind === "theme"
               ? ["0111100", "1122110", "1011031", "1111101", "1031011", "1111000", "0110000"]
             : glyph.kind === "help"
@@ -1325,6 +1329,7 @@ ApplicationWindow {
     component PanelDialog: Dialog {
         id: popup
         property string pixelIcon: ""
+        property Component headerActions
         property color dialogAccent: app.accent
         property color dialogFill: app.panel
         property color dialogHeader: app.surface
@@ -1387,6 +1392,10 @@ ApplicationWindow {
                     font.pixelSize: 17
                     font.bold: true
                     elide: Text.ElideRight
+                }
+                Loader {
+                    visible: !!popup.headerActions
+                    sourceComponent: popup.headerActions
                 }
             }
         }
@@ -1564,6 +1573,12 @@ ApplicationWindow {
                  && !backend.demo && !app.agent(app.selected)?.kind && !app.agent(app.selected)?.pane
         onRunningChanged: if (!running) backend.requestTerminalFrames([], "graph")
         onTriggered: backend.requestTerminalFrames([app.selected], "graph", app.standaloneFrame === undefined ? [app.selected] : [])
+    }
+
+    Timer {
+        interval: 3000
+        running: !backend.demo
+        onTriggered: backend.checkForUpdates()
     }
 
     Component.onCompleted: {
@@ -1915,11 +1930,41 @@ ApplicationWindow {
                         height: 44
                         spacing: 8
                         Action {
-                            text: qsTr("FIND")
+                            id: findButton
+                            readonly property bool updateAvailable: backend.updateInfo.state === "available"
+                            property real updatePulse: 0
+                            text: updateAvailable ? qsTr("FIND · UPDATE") : qsTr("FIND")
                             pixelIcon: "find"
-                            accentTint: app.cyan
+                            highlightedAction: updateAvailable
+                            prominent: updateAvailable
+                            accentTint: updateAvailable ? app.workerColor : app.cyan
+                            baseFill: updateAvailable
+                                ? Qt.tint(app.panel, Qt.alpha(accentTint, 0.12 + 0.44 * updatePulse))
+                                : app.panel
                             shortcutHint: "F6"
                             onClicked: paletteDialog.open()
+
+                            SequentialAnimation {
+                                running: findButton.visible && findButton.updateAvailable && !app.reduceMotion
+                                loops: Animation.Infinite
+                                onRunningChanged: if (!running) findButton.updatePulse = 0
+                                NumberAnimation {
+                                    target: findButton
+                                    property: "updatePulse"
+                                    from: 0
+                                    to: 1
+                                    duration: 650
+                                    easing.type: Easing.InOutSine
+                                }
+                                NumberAnimation {
+                                    target: findButton
+                                    property: "updatePulse"
+                                    from: 1
+                                    to: 0
+                                    duration: 650
+                                    easing.type: Easing.InOutSine
+                                }
+                            }
                         }
                         Action {
                             text: backend.demoWorkerRunning ? qsTr("Worker running…") : qsTr("Run demo worker")
@@ -4088,6 +4133,54 @@ ApplicationWindow {
         width: Math.min(app.width - 48, 570)
         title: qsTr("Find")
         pixelIcon: "find"
+        headerActions: Component {
+            RowLayout {
+                spacing: 8
+                Label {
+                    visible: Qt.application.version.length > 0
+                    text: "v" + Qt.application.version
+                    color: app.muted
+                    font.family: app.mono
+                    font.pixelSize: 11
+                }
+                Action {
+                    id: updateAction
+                    objectName: "find-update-button"
+                    readonly property bool updateAvailable: backend.updateInfo.state === "available"
+                    implicitWidth: 34
+                    highlightedAction: updateAvailable
+                    accentTint: app.accent
+                    enabled: !backend.demo
+                    Accessible.name: updateAvailable ? qsTr("Update available. Check for updates") : qsTr("Check for updates")
+                    ToolTip.visible: hovered
+                    ToolTip.text: Accessible.name
+                    onClicked: {
+                        paletteDialog.pendingAction = () => updateDialog.open()
+                        paletteDialog.close()
+                    }
+                    contentItem: Item {
+                        PixelGlyph {
+                            anchors.centerIn: parent
+                            kind: "update"
+                            ink: updateAction.hovered ? app.accent : app.ink
+                        }
+                        Rectangle {
+                            objectName: "find-update-notification"
+                            visible: updateAction.updateAvailable
+                            width: 8
+                            height: 8
+                            radius: 4
+                            color: "#ff525d"
+                            border.color: paletteDialog.dialogHeader
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.topMargin: -2
+                            anchors.rightMargin: -5
+                        }
+                    }
+                }
+            }
+        }
         property var pendingAction: null
         onClosed: {
             const action = pendingAction
@@ -5007,6 +5100,71 @@ ApplicationWindow {
                         backend.launch(preset.provider, startupDialog.projectDirectory, preset.name, preset.model || "",
                                        preset.avatar, startupText.text, startupDialog.source)
                     }
+                }
+            }
+        }
+    }
+
+    PanelDialog {
+        id: updateDialog
+        objectName: "check-for-updates"
+        anchors.centerIn: parent
+        width: Math.min(app.width - 48, 520)
+        title: qsTr("RelayGrid updates")
+        standardButtons: Dialog.Close
+        readonly property var update: backend.updateInfo
+        onOpened: backend.checkForUpdates()
+
+        contentItem: ColumnLayout {
+            spacing: 10
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Installed version %1").arg(Qt.application.version)
+                color: app.muted
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: {
+                    switch (updateDialog.update.state) {
+                    case "available": return qsTr("Version %1 is available").arg(updateDialog.update.version)
+                    case "current": return qsTr("You’re up to date.")
+                    case "unpublished": return qsTr("No stable release has been published yet.")
+                    case "failed": return qsTr("Couldn’t check for updates. Try again in a moment.")
+                    default: return qsTr("Checking for updates…")
+                    }
+                }
+            }
+            ScrollView {
+                id: releaseNotes
+                visible: updateDialog.update.state === "available" && !!updateDialog.update.notes
+                Layout.fillWidth: true
+                Layout.preferredHeight: 172
+                implicitWidth: 0
+                contentWidth: availableWidth
+                clip: true
+                TextArea {
+                    width: releaseNotes.availableWidth
+                    text: updateDialog.update.notes || ""
+                    readOnly: true
+                    selectByMouse: true
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    Accessible.name: qsTr("Release notes")
+                }
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                Action {
+                    visible: updateDialog.update.state === "failed"
+                    text: qsTr("Try again")
+                    onClicked: backend.checkForUpdates()
+                }
+                Action {
+                    visible: updateDialog.update.state === "available"
+                    text: qsTr("Open release")
+                    current: true
+                    onClicked: Qt.openUrlExternally(updateDialog.update.url)
                 }
             }
         }

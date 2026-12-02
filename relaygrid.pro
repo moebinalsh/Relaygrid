@@ -1,4 +1,7 @@
-QT += quick quickcontrols2 concurrent
+QT += quick quickcontrols2 concurrent network
+VERSION = $$system(sed -n 's/^pkgver=//p' $$shell_quote($$PWD/pkgbuild/PKGBUILD))
+isEmpty(VERSION): error(Could not read RelayGrid version from PKGBUILD)
+DEFINES += RELAYGRID_VERSION=\\\"$$VERSION\\\"
 CONFIG += c++17 link_pkgconfig
 PKGCONFIG += vterm
 INCLUDEPATH += $$OUT_PWD
