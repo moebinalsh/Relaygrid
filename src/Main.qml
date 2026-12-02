@@ -20,7 +20,6 @@ ApplicationWindow {
     Material.accent: app.accent
     Material.foreground: app.ink
     Material.background: app.panel
-    Material.roundedScale: app.radius
 
     readonly property var relayGridTheme: ({
         id: "relaygrid", name: qsTr("RelayGrid"), effect: "scanline",
@@ -1141,7 +1140,10 @@ ApplicationWindow {
 
     component PanelMenu: Menu {
         padding: 4
-        Material.roundedScale: Material.NotRounded
+        Component.onCompleted: {
+            if ("roundedScale" in Material)
+                Material.roundedScale = Material.NotRounded
+        }
         background: Rectangle { color: app.panel; border.color: app.line }
     }
 
@@ -1177,7 +1179,10 @@ ApplicationWindow {
         Material.accent: popup.dialogAccent
         Material.background: popup.dialogFill
         Material.elevation: 0
-        Material.roundedScale: Material.NotRounded
+        Component.onCompleted: {
+            if ("roundedScale" in Material)
+                Material.roundedScale = Material.NotRounded
+        }
         Overlay.modal: Rectangle { color: Qt.alpha(app.workspace, 0.8) }
 
         enter: Transition {
@@ -1385,6 +1390,8 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        if ("roundedScale" in Material)
+            Material.roundedScale = app.radius
         syncGraphNodes()
         graphResize.start()
         if (backend.demo)
