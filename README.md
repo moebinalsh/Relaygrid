@@ -1,3 +1,6 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/moebinalsh/relaygrid/main/pkgbuild/relaygrid.svg" alt="RelayGrid logo" width="200">
+</p>
 # RelayGrid
 
 Open coding-agent terminals, start new sessions, and share context between them from one desktop app.
