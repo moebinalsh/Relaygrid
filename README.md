@@ -254,4 +254,4 @@ env -u QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software 
 
 ## Credits
 
-Created by **Moe Bin**. RelayGrid is in private development. The public release license is pending.
+Created by **Moe Bin**.
