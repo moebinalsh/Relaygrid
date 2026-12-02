@@ -55,6 +55,7 @@ case " ${ID:-} ${ID_LIKE:-} " in
         manager=apt
         packages=(build-essential pkg-config qmake6 qt6-base-dev qt6-declarative-dev qt6-wayland
                   libqt6svg6 qml6-module-qtcore qml6-module-qtqml-workerscript
+                  qml6-module-qt-labs-settings
                   qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-controls
                   qml6-module-qtquick-templates qml6-module-qtquick-layouts
                   libvterm-dev libwayland-dev libwayland-bin wayland-protocols)

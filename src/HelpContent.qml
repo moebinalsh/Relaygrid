@@ -55,7 +55,7 @@ ColumnLayout {
 
     readonly property var controls: [
         [qsTr("Navigation"), [
-            [shell.macOS ? qsTr("Spotlight") : "Super+Alt+R", shell.macOS ? qsTr("Find and open RelayGrid") : qsTr("Open or focus RelayGrid on Omarchy")],
+            [shell.macOS ? "Command+Option+R" : "Super+Alt+R", qsTr("Open or focus RelayGrid")],
             ["Alt+1 / Alt+2", qsTr("Open Graph or Terminals")],
             ["Alt+T", qsTr("Toggle Graph and Terminals")],
             ["F6 / Alt+M / Ctrl+Shift+P", qsTr("Find sessions, workers, and actions")],

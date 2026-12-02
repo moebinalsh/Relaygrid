@@ -285,13 +285,14 @@ bool Terminal::attach(const QString &program, const QStringList &args, QProcessE
     char **argvData = argv.data();
     char **envData = envp.data();
     const char *path = argvData[0];
-    const winsize size{static_cast<unsigned short>(m_rows), static_cast<unsigned short>(m_columns), 0, 0};
+    winsize size{static_cast<unsigned short>(m_rows), static_cast<unsigned short>(m_columns), 0, 0};
     int fd = -1;
     const int pid = forkpty(&fd, nullptr, nullptr, &size);
     if (pid == 0) {
         execve(path, argvData, envData);
         constexpr char error[] = "Unable to start the terminal client.\r\n";
-        ::write(STDERR_FILENO, error, sizeof(error) - 1);
+        const auto written = ::write(STDERR_FILENO, error, sizeof(error) - 1);
+        Q_UNUSED(written);
         _exit(127);
     }
     if (pid < 0)
