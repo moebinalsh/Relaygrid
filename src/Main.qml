@@ -3120,6 +3120,8 @@ ApplicationWindow {
                             ScrollView {
                                 Layout.fillHeight: true
                                 Layout.fillWidth: true
+                                implicitWidth: 0
+                                contentWidth: availableWidth
                                 clip: true
                                 background: Rectangle { color: app.workspace; border.color: app.line; radius: app.radius }
                                 TextArea {
@@ -3188,6 +3190,8 @@ ApplicationWindow {
                             ScrollView {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
+                                implicitWidth: 0
+                                contentWidth: availableWidth
                                 clip: true
                                 background: Rectangle { color: app.workspace; border.color: app.line }
                                 TextArea {
@@ -3204,6 +3208,8 @@ ApplicationWindow {
 
                         ScrollView {
                             id: historyScroll
+                            implicitWidth: 0
+                            contentWidth: availableWidth
                             clip: true
                             background: Rectangle { color: app.workspace; border.color: app.line }
                             TextArea {
