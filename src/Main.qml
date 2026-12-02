@@ -1222,15 +1222,17 @@ ApplicationWindow {
             alignment: Qt.AlignRight
             padding: 10
             spacing: 8
-            delegate: Action {
-                objectName: current ? "dialog-primary-button"
-                    : DialogButtonBox.buttonRole === DialogButtonBox.RejectRole ? "dialog-cancel-button" : ""
-                current: DialogButtonBox.buttonRole === DialogButtonBox.AcceptRole
-                accentTint: popup.dialogAccent
-                baseFill: popup.dialogFill
-                hoverFill: popup.dialogHeader
-                activeFill: popup.dialogHeader
-                edge: popup.dialogEdge
+            delegate: Component {
+                Action {
+                    objectName: current ? "dialog-primary-button"
+                        : DialogButtonBox.buttonRole === DialogButtonBox.RejectRole ? "dialog-cancel-button" : ""
+                    current: DialogButtonBox.buttonRole === DialogButtonBox.AcceptRole
+                    accentTint: popup.dialogAccent
+                    baseFill: popup.dialogFill
+                    hoverFill: popup.dialogHeader
+                    activeFill: popup.dialogHeader
+                    edge: popup.dialogEdge
+                }
             }
             background: Rectangle {
                 color: popup.dialogFill
@@ -3602,14 +3604,16 @@ ApplicationWindow {
             border.color: picker.activeFocus || picker.popup.visible ? app.cyan : app.line
             radius: app.radius
         }
-        delegate: ItemDelegate {
-            required property var modelData
-            required property int index
-            width: ListView.view.width
-            implicitHeight: 32
-            highlighted: picker.highlightedIndex === index
-            contentItem: Label { text: modelData.label; verticalAlignment: Text.AlignVCenter }
-            background: Rectangle { color: highlighted ? app.selection : hovered ? app.surface : app.workspace }
+        delegate: Component {
+            ItemDelegate {
+                required property var modelData
+                required property int index
+                width: ListView.view.width
+                implicitHeight: 32
+                highlighted: picker.highlightedIndex === index
+                contentItem: Label { text: modelData.label; verticalAlignment: Text.AlignVCenter }
+                background: Rectangle { color: highlighted ? app.selection : hovered ? app.surface : app.workspace }
+            }
         }
         popup: PanelPopup {
             y: picker.height + 4
@@ -4195,23 +4199,25 @@ ApplicationWindow {
                     PixelBadge { provider: String(providerPicker.currentValue || ""); ink: app.cyan }
                     Label { Layout.fillWidth: true; text: providerPicker.displayText; elide: Text.ElideRight }
                 }
-                delegate: ItemDelegate {
-                    id: providerOption
-                    required property var modelData
-                    required property int index
-                    width: ListView.view.width
-                    implicitHeight: 34
-                    highlighted: providerPicker.highlightedIndex === index
-                    Accessible.name: modelData.name
-                    contentItem: RowLayout {
-                        spacing: 8
-                        PixelBadge { provider: providerOption.modelData.id; ink: app.cyan }
-                        Label { Layout.fillWidth: true; text: providerOption.modelData.name; elide: Text.ElideRight }
-                    }
-                    background: Rectangle {
-                        color: providerOption.highlighted ? app.selection
-                            : providerOption.hovered ? app.surface : app.workspace
-                        border.color: providerOption.highlighted ? app.accent : "transparent"
+                delegate: Component {
+                    ItemDelegate {
+                        id: providerOption
+                        required property var modelData
+                        required property int index
+                        width: ListView.view.width
+                        implicitHeight: 34
+                        highlighted: providerPicker.highlightedIndex === index
+                        Accessible.name: modelData.name
+                        contentItem: RowLayout {
+                            spacing: 8
+                            PixelBadge { provider: providerOption.modelData.id; ink: app.cyan }
+                            Label { Layout.fillWidth: true; text: providerOption.modelData.name; elide: Text.ElideRight }
+                        }
+                        background: Rectangle {
+                            color: providerOption.highlighted ? app.selection
+                                : providerOption.hovered ? app.surface : app.workspace
+                            border.color: providerOption.highlighted ? app.accent : "transparent"
+                        }
                     }
                 }
                 popup: PanelPopup {
