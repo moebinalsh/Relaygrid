@@ -1184,6 +1184,9 @@ ApplicationWindow {
 
     component LaunchAction: Action {
         id: launchAction
+        signal launchRequested()
+        property real lift: 0
+
         text: qsTr("Launch")
         current: true
         prominent: true
@@ -1191,6 +1194,85 @@ ApplicationWindow {
         Behavior on scale {
             enabled: !app.reduceMotion
             NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+        }
+
+        onClicked: {
+            if (takeoff.running)
+                return
+            if (app.reduceMotion)
+                launchRequested()
+            else
+                takeoff.start()
+        }
+
+        NumberAnimation {
+            id: takeoff
+            target: launchAction
+            property: "lift"
+            from: 0
+            to: 46
+            duration: 265
+            easing.type: Easing.InQuad
+            onFinished: {
+                launchAction.lift = 0
+                if (launchAction.visible && launchAction.enabled)
+                    launchAction.launchRequested()
+            }
+        }
+
+        contentItem: RowLayout {
+            spacing: 6
+            Item {
+                Layout.preferredWidth: 14
+                Layout.preferredHeight: 20
+
+                Item {
+                    id: rocket
+                    readonly property bool idling: launchAction.visible && launchAction.enabled
+                        && launchAction.hovered && !takeoff.running && !app.reduceMotion
+                    readonly property string pixels: [
+                        "0001000", "0011100", "0012100", "0011100", "0033300",
+                        "0133310", "1103011", "0004000", "0045400", "0005000"
+                    ].join("")
+                    property int flameFrame: 0
+                    x: 0
+                    y: -Math.round(launchAction.lift) - (idling && flameFrame === 2 ? 2 : 0)
+                    opacity: takeoff.running ? Math.min(1, (46 - launchAction.lift) / 12)
+                        : launchAction.hovered && launchAction.enabled ? 1 : 0
+                    visible: opacity > 0
+
+                    Timer {
+                        interval: 85
+                        repeat: true
+                        running: rocket.idling || takeoff.running
+                        onTriggered: rocket.flameFrame = (rocket.flameFrame + 1) % 4
+                    }
+
+                    Repeater {
+                        model: rocket.pixels.length
+                        Rectangle {
+                            required property int index
+                            readonly property string pixel: rocket.pixels[index]
+                            width: 2
+                            height: 2
+                            x: (index % 7) * 2
+                            y: Math.floor(index / 7) * 2
+                            visible: pixel !== "0"
+                                && (pixel !== "5" || index < 63 || rocket.flameFrame !== 1)
+                            color: pixel === "1" ? "#fff4dd" : pixel === "2" ? "#252138"
+                                : pixel === "3" ? launchAction.accentTint : pixel === "4" ? "#ff9c52" : "#ffe28b"
+                        }
+                    }
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: launchAction.text
+                color: launchAction.enabled ? launchAction.accentTint : app.muted
+                font: launchAction.font
+                verticalAlignment: Text.AlignVCenter
+            }
         }
     }
 
@@ -4603,7 +4685,7 @@ ApplicationWindow {
                             LaunchAction {
                                 accentTint: presetAvatar.bodyColor
                                 enabled: !backend.busy && !backend.demo
-                                onClicked: savedAgentsDialog.launchPreset(presetCard.modelData)
+                                onLaunchRequested: savedAgentsDialog.launchPreset(presetCard.modelData)
                             }
                         }
                     }
@@ -4919,7 +5001,7 @@ ApplicationWindow {
                     text: startupDialog.launchAttempted && backend.busy ? qsTr("Launching…") : qsTr("Launch")
                     accentTint: app.workerColor
                     enabled: !!startupDialog.preset && startupText.length <= 10000 && !backend.busy && !backend.demo
-                    onClicked: {
+                    onLaunchRequested: {
                         startupDialog.launchAttempted = true
                         const preset = startupDialog.preset
                         backend.launch(preset.provider, startupDialog.projectDirectory, preset.name, preset.model || "",
