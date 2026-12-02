@@ -38,9 +38,44 @@ if [[ $(uname -s) == Darwin ]]; then
     exit
 fi
 
+install_omarchy_shortcut() {
+    local launch_command=$1
+    local hypr_config="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
+    local bindings="$hypr_config/bindings.lua"
+    local existing backup
+
+    command -v omarchy >/dev/null && [[ -f $hypr_config/hyprland.lua && -f $bindings ]] || return 0
+
+    # Check the saved user bindings even when setup runs outside Hyprland.
+    local shortcut_pattern="^[[:space:]]*(o\\.(re)?bind[[:alnum:]_]*|hl\\.bind)\\([[:space:]]*['\" ]*(SUPER[[:space:]]*\\+[[:space:]]*ALT|ALT[[:space:]]*\\+[[:space:]]*SUPER)[[:space:]]*\\+[[:space:]]*(R|code:27)['\"]"
+    if existing=$(grep -Ei "$shortcut_pattern" "$bindings") && [[ -n $existing ]]; then
+        printf 'Keeping the existing Super+Alt+R binding in %s.\n' "$bindings"
+        return 0
+    fi
+
+    if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v jq >/dev/null &&
+        existing=$(hyprctl -j binds 2>/dev/null) &&
+        jq -e 'any(.[]; .modmask == 72 and (((.key // "") | ascii_downcase) == "r" or .keycode == 27))' \
+            >/dev/null <<<"$existing"; then
+        printf 'Keeping the active Super+Alt+R binding.\n'
+        return 0
+    fi
+
+    backup=$(mktemp "$bindings.bak.relaygrid.XXXXXX") || return 1
+    cp -p -- "$bindings" "$backup" || return 1
+    printf '\n-- RelayGrid launcher\no.bind("SUPER + ALT + R", "Open RelayGrid", { focus = "relaygrid", launch = [[%s]] })\n' \
+        "$launch_command" >>"$bindings" || return 1
+    printf 'Installed Omarchy shortcut Super+Alt+R.\n'
+
+    if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
+        hyprctl reload && hyprctl configerrors
+    fi
+}
+
 if [[ ${1:-} == --package ]]; then
     cd pkgbuild
     makepkg -fsi
+    install_omarchy_shortcut /usr/bin/relaygrid
     exit
 fi
 
@@ -68,3 +103,5 @@ while IFS= read -r line; do
         printf '%s\n' "$line"
     fi
 done < pkgbuild/relaygrid.desktop > "$desktop"
+
+install_omarchy_shortcut '"$HOME/.local/bin/relaygrid"'

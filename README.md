@@ -1,35 +1,34 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/moebinalsh/relaygrid/main/pkgbuild/relaygrid.svg" alt="RelayGrid logo" width="200">
+  <img src="pkgbuild/relaygrid.svg" alt="" width="112">
 </p>
-# RelayGrid
 
-Open coding-agent terminals, start new sessions, and share context between them from one desktop app.
+<h1 align="center">RelayGrid</h1>
 
-[Install on Linux](#install-on-linux) · [Set up on macOS](#set-up-on-macos) · [Watch the UI tour](docs/SCREENSHOTS.md)
+<p align="center">
+  Open coding-agent terminals, start sessions, and hand off context from one native desktop app.
+</p>
+
+<p align="center">
+  <a href="#install-on-linux"><strong>Install on Linux</strong></a>
+  · <a href="#set-up-on-macos">Set up on macOS</a>
+  · <a href="docs/SCREENSHOTS.md">Screenshot tour</a>
+  · <a href="#develop">Develop</a>
+</p>
 
 ## RelayGrid in action
 
-### Work inside your agent terminals
+[![RelayGrid Terminal Wall showing live Codex, Claude Code, and OpenCode panes](docs/images/readme-terminal.webp)](docs/images/terminal-preview.png)
 
-Open **Terminals** to watch several agents side by side. Select a tmux or Herdr tile to type directly into its live pane. In **Graph**, select a session card to open its terminal alongside the session map.
+**Work inside your agent terminals.** Use the Terminal Wall to watch several agents side by side. Select a tmux or Herdr tile to type into its live pane, or select a session in Graph to open its terminal beside the session map.
 
-[![RelayGrid Terminal Wall with Codex, Claude Code, and OpenCode panes](docs/images/readme-terminal.webp)](docs/images/terminal-preview.png)
+| Start a session | Hand off context |
+| --- | --- |
+| [![New Agent dialog with provider, title, and project directory fields](docs/images/readme-launch.webp)](docs/images/launch-agent.png) | [![Linked Codex and Claude Code sessions beside an editable context draft](docs/images/readme-context.webp)](docs/images/context.png) |
+| Choose **New Agent** or press **Alt+N** on Linux. Pick an installed provider and optionally set a title and project directory. RelayGrid opens the CLI in tmux, so the session keeps running when you close the app. | Drag from a card’s **+** to another card’s input dot. In **Context**, pull recent tmux or Herdr output or add notes. Review the draft, paste it, then press Enter in the destination terminal when ready. **Copy context** also works with standalone terminals. |
 
-### Start a session from the app
+These screenshots use sample sessions from the Linux demo. The [screenshot tour](docs/SCREENSHOTS.md) also covers workers, approvals, and themes.
 
-Choose **New Agent** or press **Alt+N** on Linux. Pick an installed provider and optionally set a title and an absolute project directory. RelayGrid launches the CLI in tmux and opens its embedded terminal. The session keeps running if you close RelayGrid.
-
-[![New agent dialog with provider, session title, project directory, and Start agent controls](docs/images/readme-launch.webp)](docs/images/launch-agent.png)
-
-### Link sessions and pass context
-
-On **Graph**, drag from the source card’s **+** to the destination card’s input dot. Open **Context** on the destination and select an incoming link. Pull recent output from a tmux or Herdr source, or add your own notes. Review the draft, paste it into the destination, then press Enter in that terminal when you’re ready to send. **Copy context** works with standalone terminals, too.
-
-[![An orange link from Codex Implementation to Claude Code Documentation beside the editable context draft](docs/images/readme-context.webp)](docs/images/context.png)
-
-The images use sample sessions from the Linux demo. The screenshot tour also covers worker activity, approvals, and themes. [Browse the screenshot tour](docs/SCREENSHOTS.md).
-
-RelayGrid is a native Qt Quick app for Linux and macOS. It discovers local agent CLIs including Codex, Claude Code, OpenCode, Gemini CLI, Copilot CLI, Pi, Cursor Agent, Aider, Amp, Goose, Qwen Code, and Kiro CLI. The live indicator shows that the process is running.
+RelayGrid uses Qt Quick on Linux and macOS. It discovers Codex, Claude Code, OpenCode, Gemini CLI, Copilot CLI, Pi, Cursor Agent, Aider, Amp, Goose, Qwen Code, and Kiro CLI. A live indicator marks running sessions.
 
 ## Install on Linux
 
@@ -56,7 +55,8 @@ bin/setup
 
 Choose whether to install Codex or Claude Code. Setup reuses either CLI if it already finds it on your PATH. Choose **yes** for tmux if you want to start sessions from RelayGrid and type into their embedded terminals. Setup shows the plan before requesting sudo for missing system packages, then builds the app, installs it into `~/.local/bin`, and adds a desktop launcher. Run any newly installed CLI once to finish signing in to its provider.
 
-For unattended setup, pick a command that matches what you want to install.
+<details>
+<summary>Unattended setup commands</summary>
 
 | Install | Command |
 | --- | --- |
@@ -64,9 +64,11 @@ For unattended setup, pick a command that matches what you want to install.
 | RelayGrid and tmux, using your existing agents | `bin/setup --yes --tmux` |
 | RelayGrid, tmux, Codex, and Claude Code | `bin/setup --yes --tmux --agent codex --agent claude` |
 
+</details>
+
 ### 3. Open RelayGrid
 
-Launch **RelayGrid** from your desktop app menu or run `~/.local/bin/relaygrid`. To check the interface without a provider account, open the sample workspace.
+On Omarchy, setup adds **Super+Alt+R** to open or focus RelayGrid. If that shortcut is already assigned, setup keeps the existing binding. You can also launch **RelayGrid** from your desktop app menu or run `~/.local/bin/relaygrid`. To check the interface without a provider account, open the sample workspace.
 
 ```bash
 ~/.local/bin/relaygrid --demo
@@ -172,6 +174,43 @@ Press **Alt+Shift+T** to focus **Filters** in Graph or Terminals. Use **Tab** an
 
 The interface uses a graphite palette with amber focus accents and pixel-art branding. The embedded terminal keeps the Omarchy ANSI palette, and graph motion follows Hyprland’s animation setting.
 
+<details>
+<summary>Shortcut reference</summary>
+
+| Shortcut | Action |
+| --- | --- |
+| Alt+M or Ctrl+Shift+P | Search sessions and commands |
+| Alt+T | Toggle the terminal wall and graph |
+| Alt+Shift+T | Focus the view toolbar at Filters |
+| Tab / Shift+Tab | Move through the toolbar or open menu |
+| Enter / Space | Activate the focused toolbar control |
+| Ctrl+Shift+B | Open Bulk Action |
+| Alt+Shift+A | Review the selected approval, or open the queue |
+| F1 | Open Controls and Guide |
+| Ctrl+F | Search the active Help tab |
+| Alt+I | Track a running process by PID |
+| F6 / Alt+M | Find sessions and actions |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous agent |
+| Ctrl+1–9 | Open a numbered agent slot |
+| Ctrl+backtick | Return to the previous agent |
+| Alt+J / Alt+K | Alternate next / previous controls |
+| Alt+L | Arm a link, then select its destination |
+| Alt+N | Start an agent |
+| Alt+P | Start Private Codex |
+| Alt+E | Edit the selected agent’s title |
+| Ctrl+Shift+W | Close the selected agent |
+| Alt+W | View the selected agent’s workers |
+| Alt+D | Draft a Codex delegation |
+| Ctrl++ / Ctrl+− | Zoom in / out |
+| Ctrl+0 or Alt+F | Fit the graph |
+| Alt+R | Cycle Graph arrangements |
+| Alt+G | Arrange by AI type |
+| Alt+Shift+R | Undo arrangement |
+| Esc | Cancel a pending link |
+| Ctrl+Shift+T | Focus the terminal |
+
+</details>
+
 ## Terminal wall
 
 Use **Terminals** or **Alt+T** to switch between the graph and the terminal wall. It shows independently refreshed tmux and Herdr output in separate tiles. Click a tile to attach input, or use the normal session shortcuts and **Ctrl+Shift+T**. Only the selected tile attaches an interactive client. The others keep updating from pane snapshots. Use the arrow in a tile header to jump back to its node on the graph, and use **Layout** to choose **Compact**, **Comfortable**, or **Spacious** tiles.
@@ -212,38 +251,6 @@ RelayGrid saves titles, card positions, links, and context drafts locally. They 
 **Alt+M** opens a searchable list of sessions and commands. Use arrows and Enter to jump to an agent. In the graph, green status marks are live processes, solid links carry context, and dashed purple links show Codex parent–worker relationships. Select a parent and open **Workers**, press **Alt+W**, or click the **↳** count on its card. Select a worker to read recent assistant output, inspect its own workers, jump to **Parent**, or open the native **Codex Agents** view.
 
 Select a Codex session and press **Alt+D** to draft a request for a worker. Click **Use worker test task** for a read-only project check, then confirm and press Enter in the agent's terminal to submit. Workers appear when Codex records a local thread-spawn rollout. RelayGrid reads recent rollouts and does not assign a separate PTY to in-process workers.
-
-| Shortcut | Action |
-| --- | --- |
-| Alt+M or Ctrl+Shift+P | Search sessions and commands |
-| Alt+T | Toggle the terminal wall and graph |
-| Alt+Shift+T | Focus the view toolbar at Filters |
-| Tab / Shift+Tab | Move through the toolbar or open menu |
-| Enter / Space | Activate the focused toolbar control |
-| Ctrl+Shift+B | Open Bulk Action |
-| Alt+Shift+A | Review the selected approval, or open the queue |
-| F1 | Open Controls and Guide |
-| Ctrl+F | Search the active Help tab |
-| Alt+I | Track a running process by PID |
-| F6 / Alt+M | Find sessions and actions |
-| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous agent |
-| Ctrl+1–9 | Open a numbered agent slot |
-| Ctrl+backtick | Return to the previous agent |
-| Alt+J / Alt+K | Alternate next / previous controls |
-| Alt+L | Arm a link, then select its destination |
-| Alt+N | Start an agent |
-| Alt+P | Start Private Codex |
-| Alt+E | Edit the selected agent’s title |
-| Ctrl+Shift+W | Close the selected agent |
-| Alt+W | View the selected agent’s workers |
-| Alt+D | Draft a Codex delegation |
-| Ctrl++ / Ctrl+− | Zoom in / out |
-| Ctrl+0 or Alt+F | Fit the graph |
-| Alt+R | Cycle Graph arrangements |
-| Alt+G | Arrange by AI type |
-| Alt+Shift+R | Undo arrangement |
-| Esc | Cancel a pending link |
-| Ctrl+Shift+T | Focus the terminal |
 
 ## Develop
 
