@@ -18,6 +18,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
+#include <QQmlError>
 #include <QJSValue>
 #include <QQuickStyle>
 #include <QWheelEvent>
@@ -732,6 +733,7 @@ void BackendTest::graphAndShortcuts()
     QTest::failOnWarning(QRegularExpression(".*Binding loop detected.*"));
     qmlRegisterType<Terminal>("RelayGrid", 1, 0, "TerminalSurface");
     Backend backend(true);
+    QStringList warnings;
     QQmlApplicationEngine engine;
     const QColor ink("#dddddd"), panel("#181818");
     const QVariantMap palette{{"accent", QColor("#77aaff")}, {"foreground", ink}, {"bright_foreground", ink},
@@ -740,7 +742,17 @@ void BackendTest::graphAndShortcuts()
                               {"green", QColor("#aadd88")}, {"terminalColors", QVariantList()}};
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.rootContext()->setContextProperty("desktopPalette", palette);
-    QSignalSpy warnings(&engine, &QQmlApplicationEngine::warnings);
+    connect(&engine, &QQmlApplicationEngine::warnings, &engine,
+            [&warnings](const QList<QQmlError> &errors) {
+        for (const QQmlError &error : errors) {
+            // Qt 6.4 still requires Qt.labs.settings for interface preferences.
+            if (error.url() == QUrl("qrc:/Main.qml")
+                && error.description().startsWith("QML Settings: The Settings type from Qt.labs.settings is deprecated")) {
+                continue;
+            }
+            warnings.append(error.toString());
+        }
+    });
     engine.load(QUrl("qrc:/Main.qml"));
     QCOMPARE(engine.rootObjects().size(), 1);
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -1394,7 +1406,7 @@ void BackendTest::graphAndShortcuts()
     QTRY_VERIFY(!narrowStrip->property("overflow").toBool());
     QTRY_COMPARE(narrowStrip->property("currentPage").toInt(), 0);
     QTRY_VERIFY(findItem(findItem, narrowStrip, "session-tab-demo-a"));
-    QCOMPARE(warnings.size(), 0);
+    QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
 }
 
 void BackendTest::closeSelectedProcess()
