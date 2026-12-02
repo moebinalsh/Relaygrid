@@ -102,14 +102,28 @@ with tempfile.TemporaryDirectory(prefix="relaygrid-test-") as fixture:
 socket=
 if [ "$1" = -S ]; then socket="$2"; shift 2; fi
 case "$1" in
-    list-panes) [ "$socket" = "$RELAYGRID_TMUX_SOCKET" ] &&
-        printf '%%4\t%s\t$1\ttest\t/dev/pts/9999\n' "$RELAYGRID_SOURCE";;
+    new-session)
+        [ -n "$RELAYGRID_LAUNCH" ] && [ "$3" = -s ] || exit 2
+        printf '%s' "$4" > "$RELAYGRID_LAUNCH"
+        printf '%s' "${10}" > "$RELAYGRID_LAUNCH.command";;
+    list-panes)
+        [ "$socket" = "$RELAYGRID_TMUX_SOCKET" ] || exit 2
+        session=test
+        if [ -n "$RELAYGRID_LAUNCH" ] && [ -f "$RELAYGRID_LAUNCH" ]; then
+            session=$(cat "$RELAYGRID_LAUNCH")
+        fi
+        printf '%%4\t%s\t$1\t%s\t/dev/pts/9999\n' "$RELAYGRID_SOURCE" "$session";;
 
     attach-session) [ "$socket" = "$RELAYGRID_TMUX_SOCKET" ] || exit 2
         printf '%s\n' "$@" > "$RELAYGRID_ATTACH"; exec sleep 5;;
     if-shell) [ "$socket" = "$RELAYGRID_TMUX_SOCKET" ] || exit 2
         printf '%s\n' "$@" > "$RELAYGRID_SCROLL";;
-    display-message) printf '0\n';;
+    display-message)
+        if [ -n "$RELAYGRID_LAUNCH" ] && [ -f "$RELAYGRID_LAUNCH" ] && [ "$4" = %4 ] && [ "$5" != '#{pane_in_mode}' ]; then
+            printf '%s\t%s\t/dev/pts/9999\n' "$(cat "$RELAYGRID_LAUNCH")" "$RELAYGRID_SOURCE"
+        else
+            printf '0\n'
+        fi;;
     send-keys) for arg do payload="$arg"; done; printf '%s' "$payload" > "$RELAYGRID_DELIVERY";;
     capture-pane)
         [ "$socket" = "$RELAYGRID_TMUX_SOCKET" ] || exit 2

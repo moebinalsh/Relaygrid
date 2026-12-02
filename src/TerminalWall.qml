@@ -399,6 +399,7 @@ Item {
                     readonly property bool wantsInput: attachable && wall.visible && wall.inputFor === nodeKey
                     readonly property bool attachable: !!node?.pane
                     readonly property bool privateSession: !!node?.privateSession
+                    readonly property bool saved: node?.avatar !== undefined && !privateSession
                     readonly property var workers: wall.shell.workersFor(nodeKey)
                     readonly property var frame: wall.frames[nodeKey]
                     readonly property bool hasWindow: frame !== undefined && backend.hasWindowFrame(nodeKey)
@@ -410,8 +411,9 @@ Item {
                     height: grid.cellHeight - 12
                     color: wall.shell.terminalBackground
                     border.color: privateSession ? wall.shell.privacyColor
+                        : saved ? tileAvatar.bodyColor
                         : focused ? wall.shell.accent : tileHover.hovered ? wall.shell.cyan : wall.shell.line
-                    border.width: focused ? 2 : 1
+                    border.width: focused || saved ? 2 : 1
                     radius: wall.shell.cardRadius
                     Behavior on border.color { enabled: !wall.shell.reduceMotion; ColorAnimation { duration: 130 } }
                     ApprovalGlow {
@@ -466,13 +468,15 @@ Item {
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.preferredHeight: wall.shell.showCreatedTimes ? 66 : 54
-                            color: tile.privateSession ? wall.shell.privacyPanel : tile.focused ? wall.shell.selection
-                                : tileHover.hovered ? wall.shell.surface : wall.shell.panel
+                            color: tile.privateSession ? wall.shell.privacyPanel
+                                : tile.saved ? Qt.tint(tile.focused ? wall.shell.selection : wall.shell.panel,
+                                                      Qt.alpha(tileAvatar.bodyColor, tile.focused || tileHover.hovered ? 0.34 : 0.23))
+                                : tile.focused ? wall.shell.selection : tileHover.hovered ? wall.shell.surface : wall.shell.panel
                             Behavior on color { enabled: !wall.shell.reduceMotion; ColorAnimation { duration: 130 } }
                             Rectangle {
                                 width: 3
                                 height: parent.height
-                                color: tile.focused ? wall.shell.accent : wall.shell.line
+                                color: tile.saved ? tileAvatar.bodyColor : tile.focused ? wall.shell.accent : wall.shell.line
                             }
                             SessionCardStyle {
                                 anchors.fill: parent
@@ -498,9 +502,16 @@ Item {
                                         font.bold: true
                                     }
                                 }
+                                AgentAvatar {
+                                    id: tileAvatar
+                                    shell: wall.shell
+                                    visible: tile.saved
+                                    character: tile.node?.avatar ?? 0
+                                    size: 30
+                                }
                                 PixelBadge {
                                     provider: tile.node?.provider || ""
-                                    visible: provider.length > 0
+                                    visible: tile.node?.avatar === undefined && provider.length > 0
                                     ink: wall.shell.cyan
                                 }
                                 ColumnLayout {

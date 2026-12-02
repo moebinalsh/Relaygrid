@@ -15,6 +15,18 @@
   · <a href="#develop">Develop</a>
 </p>
 
+## What you can do with RelayGrid
+
+| Feature | What it does for you |
+| :--- | :--- |
+| 🎛️ **Live Terminal Wall** | Watch multiple agents side by side and type into a live tmux or Herdr pane without leaving RelayGrid. |
+| 🗺️ **Session Graph** | See which agents are running, group sessions by project or provider, and follow links between collaborators. |
+| 🤖 **Saved Agents** | Keep a cast of reusable specialists with animated avatars. Pick one, review its startup context, and launch with that context as the first message. |
+| 🔗 **Context Handoffs** | Pull recent terminal output or write your own notes, then review a draft before handing it to another agent. |
+| 👾 **Codex Workers** | Track worker activity alongside the parent session and keep pending approvals in one place. |
+| 🔒 **Private Codex** | Start an ephemeral Codex session with local history and memory disabled. |
+| ⌨️ **Keyboard Controls** | Find and switch sessions without reaching for the mouse. On Omarchy, **Super+Alt+R** opens or focuses RelayGrid. |
+
 ## RelayGrid in action
 
 [![RelayGrid Terminal Wall showing live Codex, Claude Code, and OpenCode panes](docs/images/readme-terminal.webp)](docs/images/terminal-preview.png)
@@ -165,6 +177,12 @@ Run `bin/test` and try the [macOS desktop verification steps](docs/CONTRIBUTING.
 Install tmux if you want RelayGrid to launch agents or interact with their live tmux panes. Starting a session in tmux or Herdr also lets RelayGrid capture recent output and place a draft into the destination terminal for review.
 
 Use `relaygrid --demo` to explore with sample sessions. Click **Run demo worker** to see it appear on the graph, send a pulse along its parent link, and fill the Activity panel as it finishes. Demo mode keeps its graph separate and leaves agent terminals alone.
+
+## Saved Agents
+
+Open **Saved Agents** to launch a reusable session with a provider, project directory, avatar, and editable startup context. Pick a starter preset for debugging, PR review, tests, refactoring, documentation, performance, accessibility, dependency upgrades, UI, security, CI, or releases. Use **New preset** to write your own. You can also choose **Save as preset** in **New Agent**.
+
+Click **Launch** to review or edit the startup context, then click **Launch** again to start the session and send it as the first message. Review edits apply to that launch only. To start in another session’s project, right-click its graph card and choose **Launch saved agent here**. You can add recent terminal output during review.
 
 ## Switch without the mouse
 

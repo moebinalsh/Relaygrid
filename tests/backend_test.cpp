@@ -42,6 +42,7 @@ private slots:
     void codexWorkers();
     void arrangeAndRunWorker();
     void graphAndShortcuts();
+    void savedAgentLaunch();
     void closeSelectedProcess();
 };
 
@@ -355,6 +356,7 @@ void BackendTest::standalonePreview()
                 && bounds.right() <= window->width() && bounds.bottom() < window->height();
         };
         QTRY_VERIFY(fits(newAgent) && fits(helpButton) && fits(usageButton));
+        QTRY_VERIFY(window->width() - newAgent->mapRectToScene(newAgent->boundingRect()).right() <= 40);
     }
     QTest::keyClick(window, Qt::Key_F1);
     auto *help = window->findChild<QObject *>("keyboard-controls");
@@ -1414,7 +1416,93 @@ void BackendTest::graphAndShortcuts()
     QTRY_VERIFY(!narrowStrip->property("overflow").toBool());
     QTRY_COMPARE(narrowStrip->property("currentPage").toInt(), 0);
     QTRY_VERIFY(findItem(findItem, narrowStrip, "session-tab-demo-a"));
+    auto *savedAgents = window->findChild<QObject *>("saved-agents");
+    QVERIFY(savedAgents);
+    QVERIFY(QMetaObject::invokeMethod(savedAgents, "openFor", Q_ARG(QVariant, QString())));
+    QTRY_VERIFY(savedAgents->property("opened").toBool());
+    auto *presets = findItem(findItem, window->contentItem(), "saved-agent-list");
+    QVERIFY(presets);
+    QTRY_VERIFY(presets->height() > 0 && presets->property("count").toInt() >= 12);
+    const auto libraryHeight = savedAgents->property("height");
+    const QVariantMap preset{{"name", "Fixture reviewer"}, {"provider", "codex"},
+                             {"context", "Review fixture output."}, {"avatar", 1}};
+    QVERIFY(QMetaObject::invokeMethod(savedAgents, "edit", Q_ARG(QVariant, preset), Q_ARG(QVariant, -1)));
+    auto *savedContext = findItem(findItem, window->contentItem(), "saved-agent-context");
+    auto *avatar = findItem(findItem, window->contentItem(), "saved-agent-avatar-4");
+    auto *savePreset = findItem(findItem, window->contentItem(), "save-agent-preset");
+    auto *contextHint = findItem(findItem, window->contentItem(), "saved-agent-context-hint");
+    QVERIFY(savedContext && avatar && savePreset && contextHint);
+    QVERIFY(!contextHint->isVisible());
+    QVERIFY(savedContext->setProperty("text", ""));
+    QTRY_VERIFY(contextHint->isVisible());
+    QCOMPARE(savedAgents->property("height"), libraryHeight);
+    QTRY_VERIFY(savedContext->isVisible() && savedContext->height() > 100);
+    QVERIFY(savedContext->setProperty("text", "Use fixture evidence."));
+    QTRY_VERIFY(!contextHint->isVisible());
+    QVERIFY(QMetaObject::invokeMethod(avatar, "clicked"));
+    QVERIFY(QMetaObject::invokeMethod(savePreset, "clicked"));
+    auto saved = window->property("savedAgents").value<QJSValue>();
+    const int last = saved.property("length").toInt() - 1;
+    const auto entry = saved.property(last);
+    QCOMPARE(entry.property("context").toString(), QString("Use fixture evidence."));
+    QCOMPARE(entry.property("avatar").toInt(), 4);
+    QVERIFY(QMetaObject::invokeMethod(savedAgents, "edit", Q_ARG(QVariant, entry.toVariant()), Q_ARG(QVariant, last)));
+    QCOMPARE(savedContext->property("text").toString(), QString("Use fixture evidence."));
+    QCOMPARE(savedAgents->property("avatarChoice").toInt(), 4);
+    auto *launchReview = window->findChild<QObject *>("saved-agent-startup-context");
+    QVERIFY(launchReview);
+    QVERIFY(QMetaObject::invokeMethod(savedAgents, "launchPreset", Q_ARG(QVariant, entry.toVariant())));
+    QTRY_VERIFY(launchReview->property("opened").toBool());
+    QTRY_VERIFY(!savedAgents->property("visible").toBool());
+    auto *launchContext = findItem(findItem, window->contentItem(), "saved-agent-launch-context");
+    QVERIFY(launchContext);
+    QCOMPARE(launchContext->property("text").toString(), QString("Use fixture evidence."));
+    QVERIFY(launchContext->setProperty("text", "One-time context."));
+    const auto savedAfterReview = window->property("savedAgents").value<QJSValue>().property(last);
+    QCOMPARE(savedAfterReview.property("context").toString(), QString("Use fixture evidence."));
+    QVERIFY(QMetaObject::invokeMethod(launchReview, "close"));
     QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+}
+
+void BackendTest::savedAgentLaunch()
+{
+    QTemporaryDir settings;
+    QVERIFY(settings.isValid());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
+    qputenv("RELAYGRID_LAUNCH", QFile::encodeName(settings.filePath("launch")));
+    const auto deliveryPath = qEnvironmentVariable("RELAYGRID_DELIVERY");
+    QFile::remove(deliveryPath);
+    Backend backend(false);
+    const auto source = [&backend] {
+        for (const auto &entry : backend.agents()) {
+            const auto node = entry.toMap();
+            if (node.value("provider") == "claude" && !node.contains("kind"))
+                return node.value("id").toString();
+        }
+        return QString();
+    };
+    QTRY_VERIFY(!source().isEmpty());
+    QSignalSpy started(&backend, &Backend::sessionStarted);
+    const QString context = "Review the fixture's evidence.\nList the remaining checks;";
+    backend.launch("codex", settings.path(), "Fixture reviewer", "", 9, context, source());
+    QTRY_COMPARE(started.size(), 1);
+    const auto result = started.takeFirst();
+    const auto id = result.at(0).toString();
+
+    QCOMPARE(backend.wires(), QVariantList({QVariantMap{{"source", source()}, {"target", id}}}));
+    const auto avatar = [&backend, &id] {
+        for (const auto &entry : backend.agents()) {
+            const auto node = entry.toMap();
+            if (node.value("id") == id)
+                return node.value("avatar");
+        }
+        return QVariant();
+    };
+    QCOMPARE(avatar(), QVariant(9));
+    QVERIFY(!QFile::exists(deliveryPath));
+    QFile command(settings.filePath("launch.command"));
+    QVERIFY(command.open(QIODevice::ReadOnly));
+    QVERIFY(command.readAll().endsWith("'--' 'Review the fixture'\\''s evidence.\nList the remaining checks;'"));
 }
 
 void BackendTest::closeSelectedProcess()
