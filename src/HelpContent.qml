@@ -270,9 +270,15 @@ ColumnLayout {
                 reduceMotion: help.shell.reduceMotion
             }
             clip: true
+            // The dialog sizes the viewport. Wrapped text determines only the scroll extent.
+            implicitWidth: 0
+            implicitHeight: 0
             contentWidth: availableWidth
+            contentHeight: controlsPage.implicitHeight
             ColumnLayout {
+                id: controlsPage
                 width: controlScroll.availableWidth
+                height: implicitHeight
                 spacing: 6
                 HelpText {
                     objectName: "help-controls-empty"
@@ -303,8 +309,10 @@ ColumnLayout {
                                 color: help.shell.workspace
                                 RowLayout {
                                     id: keyRow
-                                    anchors.fill: parent
-                                    anchors.margins: 5
+                                    x: 5
+                                    y: 5
+                                    width: Math.max(0, parent.width - 10)
+                                    height: implicitHeight
                                     spacing: 10
                                     HelpText {
                                         text: help.shortcutLabel(modelData[0])
@@ -383,11 +391,15 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
+                implicitWidth: 0
+                implicitHeight: 0
                 contentWidth: availableWidth
+                contentHeight: guidePage.implicitHeight
                 ColumnLayout {
-                    width: guideScroll.availableWidth
-                    spacing: 12
                     id: guidePage
+                    width: guideScroll.availableWidth
+                    height: implicitHeight
+                    spacing: 12
                     readonly property var topic: help.guide[help.section]
                     HelpText {
                         objectName: "help-guide-heading"
@@ -413,8 +425,10 @@ ColumnLayout {
                         border.color: help.shell.line
                         ColumnLayout {
                             id: example
-                            anchors.fill: parent
-                            anchors.margins: 10
+                            x: 10
+                            y: 10
+                            width: Math.max(0, parent.width - 20)
+                            height: implicitHeight
                             spacing: 6
                             HelpText {
                                 text: qsTr("Example")
